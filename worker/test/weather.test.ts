@@ -30,6 +30,18 @@ describe('weather', () => {
     ]);
     expect(m.altimeterHpa).toBe(1017);
   });
+  it('reads cumulonimbus and towering cumulus from the report', () => {
+    const m = parseMetar({
+      ...vidp,
+      rawOb: 'METAR VIDP 051030Z 27012KT 3000 TSRA FEW025TCU BKN030CB OVC100 28/24 Q1004',
+      clouds: [{ cover: 'FEW', base: 2500 }, { cover: 'BKN', base: 3000 }, { cover: 'OVC', base: 10000 }],
+    });
+    expect(m.clouds).toEqual([
+      { cover: 'FEW', baseFt: 2500, type: 'TCU' },
+      { cover: 'BKN', baseFt: 3000, type: 'CB' },
+      { cover: 'OVC', baseFt: 10000 },
+    ]);
+  });
 
   it('prefers a nearby METAR visibility over the model', () => {
     const w = buildWeather(28.55, 77.1, { visibility: 7940, cloud_cover: 0, is_day: 1 }, vidp, 1794027600_000 + 600_000);

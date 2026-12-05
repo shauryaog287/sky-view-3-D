@@ -25,6 +25,7 @@ export interface OpenMeteoCurrent {
   wind_speed_10m?: number;
   wind_direction_10m?: number;
   temperature_2m?: number;
+  dew_point_2m?: number;
   is_day?: number;
 }
 
@@ -44,7 +45,14 @@ export function metarVisibilityM(v: number | string | undefined): number | undef
 export function parseMetar(m: AwcMetar): NonNullable<WeatherInfo['metar']> {
   const clouds: WeatherCloudLayer[] = (m.clouds ?? [])
     .filter((c) => c.base !== null && c.base !== undefined && ['FEW', 'SCT', 'BKN', 'OVC', 'VV'].includes(c.cover))
-    .map((c) => ({ cover: c.cover === 'VV' ? 'OVC' : c.cover, baseFt: c.base as number }));
+    .map((c) => {
+      const layer: WeatherCloudLayer = { cover: c.cover === 'VV' ? 'OVC' : c.cover, baseFt: c.base as number };
+      // The JSON drops the CB / TCU suffix; read it from the report itself (e.g. "BKN030CB").
+      const code = `${c.cover}${String(Math.round((c.base as number) / 100)).padStart(3, '0')}`;
+      const type = new RegExp(String.raw`\b${code}(CB|TCU)\b`).exec(m.rawOb ?? '')?.[1];
+      if (type === 'CB' || type === 'TCU') layer.type = type;
+      return layer;
+    });
   return {
     station: m.icaoId,
     raw: m.rawOb,
@@ -76,6 +84,7 @@ export function buildWeather(lat: number, lon: number, cur: OpenMeteoCurrent | u
     w.windKt = cur.wind_speed_10m;
     w.windDir = cur.wind_direction_10m;
     w.tempC = cur.temperature_2m;
+    w.dewPointC = cur.dew_point_2m;
     w.isDay = cur.is_day === undefined ? undefined : cur.is_day === 1;
     w.sources.push('Open-Meteo.com (CC BY 4.0)');
   }

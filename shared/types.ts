@@ -123,6 +123,8 @@ export interface WeatherCloudLayer {
   cover: string;
   /** Cloud base, feet AGL. */
   baseFt: number;
+  /** Convective cloud reported with the layer: cumulonimbus or towering cumulus. */
+  type?: 'CB' | 'TCU';
 }
 
 export interface WeatherInfo {
@@ -140,6 +142,8 @@ export interface WeatherInfo {
   windDir?: number;
   windKt?: number;
   tempC?: number;
+  /** Dew point 2 m above ground, °C: with the temperature it gives the base of convective cloud. */
+  dewPointC?: number;
   isDay?: boolean;
   metar?: {
     station: string;

@@ -116,24 +116,32 @@ export class MockApiClient implements ApiClient {
     const seed = Math.abs(Math.sin(lat * 12.9898 + lon * 78.233)) % 1;
     const cover = Math.round(seed * 100);
     const base = 1500 + Math.round(seed * 6000);
-    const coverCode = cover < 15 ? 'FEW' : cover < 45 ? 'SCT' : cover < 80 ? 'BKN' : 'OVC';
+    const code = (c: number) => (c < 15 ? 'FEW' : c < 45 ? 'SCT' : c < 80 ? 'BKN' : 'OVC');
+    const fl = (ft: number) => String(Math.round(ft / 100)).padStart(3, '0');
+    // A low layer, a mid layer most of the time, and now and then a thunderstorm cell (CB).
+    const clouds: { cover: string; baseFt: number; type?: 'CB' | 'TCU' }[] = [{ cover: code(cover), baseFt: base }];
+    if (seed > 0.25) clouds.push({ cover: seed > 0.8 ? 'BKN' : 'SCT', baseFt: 9000 + Math.round(seed * 40) * 100 });
+    if (seed > 0.6 && seed < 0.72) clouds[0] = { cover: 'FEW', baseFt: base, type: 'CB' };
     return {
       lat,
       lon,
       fetchedAt: Date.now(),
       cloudCover: cover,
       cloudLow: cover,
+      cloudMid: seed > 0.25 ? 40 : 0,
+      cloudHigh: Math.round((1 - seed) * 70),
       visibilityM: 4000 + Math.round((1 - seed) * 20000),
       windDir: Math.round(seed * 360),
       windKt: 5 + Math.round(seed * 15),
       tempC: 24,
+      dewPointC: 24 - base / 400,
       metar: near
         ? {
             station: near.airport.ident,
-            raw: `METAR ${near.airport.ident} (sample) ${coverCode}${String(Math.round(base / 100)).padStart(3, '0')}`,
+            raw: `METAR ${near.airport.ident} (sample) ${clouds.map((c) => `${c.cover}${fl(c.baseFt)}${c.type ?? ''}`).join(' ')}`,
             obsTime: Date.now() - 20 * 60_000,
             visibilityM: 6000,
-            clouds: [{ cover: coverCode, baseFt: base }],
+            clouds,
             flightCategory: 'VFR',
           }
         : undefined,

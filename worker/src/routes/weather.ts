@@ -7,7 +7,7 @@ import { buildWeather, nearestMetar, type AwcMetar, type OpenMeteoCurrent } from
 
 const OPEN_METEO = 'https://api.open-meteo.com/v1/forecast';
 const AWC = 'https://aviationweather.gov/api/data/metar';
-const CURRENT = 'cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,visibility,weather_code,wind_speed_10m,wind_direction_10m,temperature_2m,is_day';
+const CURRENT = 'cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,visibility,weather_code,wind_speed_10m,wind_direction_10m,temperature_2m,dew_point_2m,is_day';
 
 /** Weather near a point: Open-Meteo current conditions (0.25° grid, 10 min) + nearest METAR (0.5° cell, 10 min). */
 export function registerWeatherRoutes(r: Router<Ctx>) {

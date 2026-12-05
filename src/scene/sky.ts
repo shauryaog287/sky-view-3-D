@@ -12,7 +12,10 @@ import {
 import type { WeatherInfo } from '../../shared/types';
 import { destinationPoint, FT_TO_M, clamp } from '../../shared/geo';
 import { skyTone, solarElevationDeg } from '../../shared/sun';
+import { CLOUD_SHAPES, COVER_FRACTION, cloudLayersFrom, cloudLight, horizonDipDeg, type CloudKind } from '../../shared/clouds';
 import type { BaseLayers } from './baseLayers';
+import { StarField } from './stars';
+import { limitingMagnitude } from '../../shared/stars';
 
 /** Deterministic PRNG so a cloud field looks the same every time for the same place. */
 function mulberry32(seed: number) {
@@ -26,38 +29,20 @@ function mulberry32(seed: number) {
   };
 }
 
-const COVER_FRACTION: Record<string, number> = { FEW: 0.2, SCT: 0.45, BKN: 0.75, OVC: 1 };
-
-export interface CloudLayer {
-  cover: string;
-  /** Base above ground, feet. */
-  baseFt: number;
-}
-
-/** Pick the cloud layers to draw from METAR (preferred) or Open-Meteo cloud cover. */
-export function cloudLayersFrom(w: WeatherInfo | null): CloudLayer[] {
-  if (!w) return [];
-  if (w.metar && w.metar.clouds.length) return w.metar.clouds.slice(0, 2).filter((c) => COVER_FRACTION[c.cover]);
-  const out: CloudLayer[] = [];
-  const code = (pct: number | undefined) => (pct === undefined || pct < 10 ? undefined : pct < 30 ? 'FEW' : pct < 55 ? 'SCT' : pct < 85 ? 'BKN' : 'OVC');
-  const low = code(w.cloudLow);
-  const mid = code(w.cloudMid);
-  if (low) out.push({ cover: low, baseFt: 3500 });
-  if (mid) out.push({ cover: mid, baseFt: 11_000 });
-  return out;
-}
-
 /**
  * Sky & weather rendering:
  *  - Real-time sun (Cesium lighting follows the clock); photoreal tiles, which have baked daylight, are dimmed and
  *    tinted by solar elevation (golden hour, twilight, night).
  *  - Visibility fog: a depth-based post-process (works on 3D tiles and models, unlike globe fog), density from METAR /
  *    Open-Meteo visibility, strongest when the camera is inside the haze layer.
- *  - Cloud layer: procedural cumulus clouds at the reported cloud base around the followed aircraft.
+ *  - Cloud layers: procedural clouds of the right kind at each reported height around the followed aircraft (cumulus,
+ *    stratocumulus decks, stratus, altocumulus, altostratus, cirrus, towering cumulonimbus), lit by the sun as seen
+ *    from their own height, so high cloud keeps the sunset colours after the ground is dark.
  */
 export class SkyController {
   private readonly fog: PostProcessStage;
   private readonly clouds: CloudCollection;
+  private readonly stars: StarField;
   private weather: WeatherInfo | null = null;
   private visibilityM = 50_000;
   private density = 0;
@@ -70,6 +55,8 @@ export class SkyController {
   private fogAllowed = true;
   private effects = true;
   private brightness = 1;
+  /** Height (m) and shade of each cloud, in collection order, for relighting. */
+  private cloudMeta: { heightM: number; shade: number }[] = [];
   /** Ground height (m, ellipsoid) under the focus point; set by the scene. */
   groundM = 0;
 
@@ -113,6 +100,10 @@ export class SkyController {
     this.fog.enabled = false;
     viewer.scene.postProcessStages.add(this.fog);
     this.clouds = viewer.scene.primitives.add(new CloudCollection({ noiseDetail: 16 }));
+    this.stars = new StarField(viewer);
+    // The sun's disc and glare, and the moon lit by the sun (phase and earthshine-free, as Cesium draws it).
+    if (viewer.scene.sun) viewer.scene.sun.glowFactor = 1.4;
+    if (viewer.scene.moon) viewer.scene.moon.show = true;
   }
 
   configure(opts: { maxClouds: number; fog: boolean; effects: boolean }) {
@@ -120,7 +111,10 @@ export class SkyController {
     this.fogAllowed = opts.fog;
     this.effects = opts.effects;
     this.cloudKey = '';
-    if (!opts.effects || opts.maxClouds === 0) this.clouds.removeAll();
+    if (!opts.effects || opts.maxClouds === 0) {
+      this.clouds.removeAll();
+      this.cloudMeta = [];
+    }
   }
 
   setWeather(w: WeatherInfo | null) {
@@ -144,9 +138,8 @@ export class SkyController {
       this.brightness = tone.brightness;
       this.base.setTileTone(tone.brightness, tone.tint);
       this.tintFog();
-      for (const c of [this.clouds]) {
-        for (let i = 0; i < c.length; i++) c.get(i).brightness = clamp(tone.brightness * 1.05, 0.12, 1);
-      }
+      this.lightClouds(elev);
+      this.stars.setLimit(limitingMagnitude(elev, cam.height, this.visibilityM));
     }
     // Fog: only meaningful when visibility is reduced and the camera is low (inside the haze layer).
     const camAgl = Math.max(0, cam.height - this.groundM);
@@ -169,39 +162,89 @@ export class SkyController {
     this.fogColor.blue = this.fogBase.blue * (k * 0.9 + 0.1);
   }
 
+  /** Light every cloud by the sun as seen from its own height (high cloud catches the sun after sunset). */
+  private lightClouds(elevDeg: number) {
+    for (let i = 0; i < this.clouds.length && i < this.cloudMeta.length; i++) {
+      const m = this.cloudMeta[i];
+      const l = cloudLight(elevDeg + horizonDipDeg(m.heightM));
+      const c = this.clouds.get(i);
+      c.color = new Color(l.rgb[0] * m.shade, l.rgb[1] * m.shade, l.rgb[2] * m.shade, 1);
+      c.brightness = clamp(l.brightness, 0.1, 1);
+    }
+  }
+
   private updateClouds(focus: { lat: number; lon: number }) {
     const layers = cloudLayersFrom(this.weather);
     // Rebuild only when the focus moves to another ~8 km cell or the weather changes.
     const cell = `${Math.round(focus.lat * 14)}:${Math.round(focus.lon * 14)}`;
-    const key = `${cell}|${layers.map((l) => `${l.cover}${l.baseFt}`).join(',')}|${this.maxClouds}`;
+    const key = `${cell}|${layers.map((l) => `${l.cover}${l.baseFt}${l.kind}`).join(',')}|${this.maxClouds}`;
     if (key === this.cloudKey) return;
     this.cloudKey = key;
     this.clouds.removeAll();
+    this.cloudMeta = [];
     if (!layers.length) return;
     const rand = mulberry32(Math.abs(Math.round(focus.lat * 100) * 7919 + Math.round(focus.lon * 100)));
-    const radiusM = 14_000;
+    const share = 1 / Math.max(1, layers.length * 0.75);
     for (const layer of layers) {
-      const n = Math.round(this.maxClouds * (COVER_FRACTION[layer.cover] ?? 0) * (layers.length > 1 ? 0.6 : 1));
+      const shape = CLOUD_SHAPES[layer.kind];
+      const n = Math.max(1, Math.round(this.maxClouds * (COVER_FRACTION[layer.cover] ?? 0) * shape.density * share));
       const baseM = this.groundM + layer.baseFt * FT_TO_M;
+      const between = (r: [number, number]) => r[0] + rand() * (r[1] - r[0]);
+      // Decks are a little ragged in height; heaps all share the condensation level (flat bases).
+      const jitter = layer.kind === 'cumulus' || layer.kind === 'towering' ? 30 : layer.kind === 'cirrus' ? 600 : 150;
+      // Grow the puffs so together they cover the reported share of the sky (a BKN deck looks broken, not dotted);
+      // the cloud budget caps the count, not the cover.
+      const meanW = (shape.width[0] + shape.width[1]) / 2;
+      const wanted = (COVER_FRACTION[layer.cover] ?? 0) * Math.PI * shape.radiusM ** 2 * 0.8;
+      const grow = shape.stack > 1 ? 1 : clamp(Math.sqrt(wanted / (n * meanW * meanW * 0.6)), 1, 3.5);
       for (let i = 0; i < n; i++) {
-        const r = radiusM * Math.sqrt(rand());
+        const r = shape.radiusM * Math.sqrt(rand());
         const p = destinationPoint(focus.lat, focus.lon, rand() * 360, r);
-        const w = 700 + rand() * 1500;
-        const h = w * (0.28 + rand() * 0.2);
-        this.clouds.add({
-          position: Cartesian3.fromDegrees(p.lon, p.lat, baseM + h * 0.45),
-          scale: new Cartesian2(w, h),
-          maximumSize: new Cartesian3(w * 0.5, h * 0.5, w * 0.35),
-          slice: 0.32 + rand() * 0.2,
-          brightness: clamp(this.brightness * 1.05, 0.12, 1),
-        });
+        const w = between(shape.width) * grow;
+        const h = w * between(shape.aspect);
+        const base = baseM + (rand() - 0.5) * jitter;
+        if (shape.stack === 1) {
+          this.add(p, base + h * 0.45, w, h, between(shape.slice), this.shadeOf(layer.kind, 0, 1), base);
+          continue;
+        }
+        // A tower: overlapping clusters of heaps climbing to the tropopause, narrowing, then a wide flat anvil.
+        for (let k = 0; k < shape.stack; k++) {
+          const top = k === shape.stack - 1;
+          const kw = top ? w * 3.2 : w * (1 - 0.035 * k);
+          const kh = top ? h * 0.3 : h;
+          const y = base + kh * 0.45 + k * h * 0.27;
+          for (let j = 0; j < (top ? 5 : 3); j++) {
+            const q = j === 0 ? p : destinationPoint(p.lat, p.lon, rand() * 360, kw * (top ? 0.3 : 0.12 + rand() * 0.15));
+            this.add(q, y + (rand() - 0.5) * h * 0.15, kw * (0.75 + rand() * 0.3), kh, between(shape.slice), this.shadeOf(layer.kind, k, shape.stack), y);
+          }
+        }
       }
     }
+    const cam = this.viewer.camera.positionCartographic;
+    this.lightClouds(solarElevationDeg(CesiumMath.toDegrees(cam.latitude), CesiumMath.toDegrees(cam.longitude), sceneNowMs()));
+  }
+
+  /** Grey of each kind: thick and low cloud is darker, thin ice cloud is bright. */
+  private shadeOf(kind: CloudKind, level: number, levels: number) {
+    if (kind === 'towering') return 0.7 + (0.3 * level) / Math.max(1, levels - 1);
+    return { cumulus: 1, stratocumulus: 0.86, stratus: 0.74, altocumulus: 0.96, altostratus: 0.84, cirrus: 1 }[kind];
+  }
+
+  private add(p: { lat: number; lon: number }, heightM: number, w: number, h: number, slice: number, shade: number, metaHeight: number) {
+    this.clouds.add({
+      position: Cartesian3.fromDegrees(p.lon, p.lat, heightM),
+      scale: new Cartesian2(w, h),
+      maximumSize: new Cartesian3(w * 0.5, h * 0.5, w * 0.35),
+      slice,
+      brightness: 1,
+    });
+    this.cloudMeta.push({ heightM: metaHeight, shade });
   }
 
   destroy() {
     this.viewer.scene.postProcessStages.remove(this.fog);
     this.viewer.scene.primitives.remove(this.clouds);
+    this.stars.destroy();
   }
 }
 

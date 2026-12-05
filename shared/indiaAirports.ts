@@ -7,7 +7,7 @@ import type { AirportIndex, Airport } from './airports';
 export const INDIA_INTERNATIONAL = [
   'VIDP', 'VABB', 'VOBL', 'VOHS', 'VOMM', 'VECC', 'VANM', 'VOCI', 'VAAH', 'VOGO', 'VOGA', 'VAPO', 'VILK', 'VIJP',
   'VOTV', 'VOCL', 'VEGT', 'VIAR', 'VEBS', 'VANP', 'VOCB', 'VOML', 'VEBN', 'VISR', 'VAID', 'VEBD', 'VOVI', 'VOTR',
-  'VICG', 'VOKN', 'VOMD', 'VEIM', 'VOBZ', 'VOTP', 'VOPB', 'VASU', 'VEGY', 'VERP', 'VEAT',
+  'VICG', 'VOKN', 'VOMD', 'VEIM', 'VOBZ', 'VOTP', 'VOPB', 'VASU', 'VEGY', 'VERP', 'VEAT', 'VIND',
 ];
 
 export function indiaDomestic(index: AirportIndex): Airport[] {
