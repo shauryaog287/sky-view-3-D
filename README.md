@@ -44,7 +44,7 @@ npm run dev                                      # frontend on http://localhost:
 | Runway assignment | `shared/runwayUsage.ts` | lined up → runway in use (learned from traffic) → wind → geometry |
 | Cameras | `src/scene/cameras.ts`, `shared/airportPresets.ts` | chase, orbit, cockpit, tower, runway-end |
 | Base layers | `src/scene/baseLayers.ts`, `src/scene/photorealScope.ts` | Google 3D Tiles (default: only at airports, flat 2D satellite map around) → Cesium ion → satellite → offline globe, with session caps |
-| Weather & sky | `src/scene/sky.ts`, `worker/src/routes/weather.ts` | sun tint, visibility fog, cloud layer from METAR / Open-Meteo |
+| Weather & sky | `src/scene/sky.ts`, `worker/src/routes/weather.ts` | sun tint, visibility fog, layered clouds by height and kind from METAR / Open-Meteo, real star field (`src/scene/stars.ts`, `npm run data:stars`) |
 | Replay | `src/motion/hermite.ts`, `src/scene/replay.ts` | 60 min from D1 track points |
 | Alerts | `shared/alertRules.ts`, `worker/src/alerts/`, `worker/src/push/webpush.ts` | cron + Web Push (RFC 8291) |
 | Auth & billing | `worker/src/auth.ts`, `worker/src/billing/` | Supabase JWT, Razorpay (test mode only), Stripe stub |

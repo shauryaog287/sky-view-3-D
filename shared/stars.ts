@@ -63,7 +63,8 @@ export function limitingMagnitude(sunElevDeg: number, cameraHeightM: number, vis
 /** Pixel size and opacity of a star of a magnitude, for a limiting magnitude. */
 export function starLook(mag: number, limit: number): { size: number; alpha: number } {
   if (mag > limit) return { size: 0, alpha: 0 };
-  // Brightness ratio relative to the faintest visible star, compressed (the eye is logarithmic).
-  const k = Math.pow(10, (-0.4 * (mag - limit)) / 2.5);
-  return { size: Math.min(4.2, 1 + 0.55 * Math.log2(k + 1) * 1.6), alpha: Math.min(1, 0.25 + 0.22 * Math.log2(k + 1)) };
+  // Brightness relative to the faintest visible star, in decades: the eye sees each tenfold step as about the same
+  // step up, so faint stars are pinpricks and the brightest few stand out clearly.
+  const decades = 0.4 * (limit - mag);
+  return { size: Math.min(6, 1.3 + 1.1 * decades), alpha: Math.min(1, 0.34 + 0.3 * decades) };
 }
