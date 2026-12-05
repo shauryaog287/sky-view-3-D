@@ -80,6 +80,28 @@ describe('analyse', () => {
     for (const i of [6, 7, 8]) expect([...an.meshes[i].gearTri].every((g) => g === 1)).toBe(true);
     for (const i of [0, 1, 2, 3, 4, 5]) expect(an.meshes[i].gearTri.includes(1)).toBe(false);
   });
+  it('takes in the legs and doors above the wheels, but not the engines, wings or belly skin', () => {
+    // Wheels touch the ground; the leg above them, a sloping brace up to the wing and a door hang short of it.
+    const parts = [
+      ...airliner().slice(0, 6),
+      box([-0.3, 0, 14], [0.3, 0.9, 14.6]), // 6 nose wheel
+      box([-0.1, 0.9, 14.2], [0.1, 1.9, 14.4]), // 7 nose leg
+      box([2.6, 0, -2], [3.4, 1, -1]), // 8 main wheels
+      box([2.9, 1, -1.7], [3.1, 1.9, -1.3]), // 9 main leg
+      box([3.4, 1.0, -1.6], [3.9, 1.9, -1.4]), // 10 brace sloping outwards to the wing
+      box([1.6, 1.1, -2.2], [1.8, 1.8, -0.8]), // 11 door
+      // 12 a part welded to the fuselage: the triangles hanging under the belly are gear, the rest is not.
+      { pos: new Float32Array([1.0, 4.5, -3.0, 1.0, 1.0, -1.6, 1.0, 4.5, 0.0, 1.0, 1.05, -1.9, 1.0, 1.6, -1.7]), idx: new Uint32Array([0, 1, 2, 1, 3, 4]) },
+      // 13 a flat fairing panel under the belly beside the wheels: skin, it stays or the belly gets a hole.
+      { pos: new Float32Array([1.2, 1.7, -3.5, 3.6, 1.7, -3.5, 1.2, 1.75, 0.5, 3.6, 1.75, 0.5]), idx: new Uint32Array([0, 2, 1, 1, 2, 3]) },
+      // 14 an engine hanging below the belly right beside the leg.
+      tube(0.9, 1.3, -1.5, 2.5, 4.9, 4),
+    ];
+    const g = analyse(parts).meshes;
+    for (const i of [6, 7, 8, 9, 10, 11]) expect([...g[i].gearTri].every((x) => x === 1), `part ${i}`).toBe(true);
+    expect([...g[12].gearTri]).toEqual([0, 1]);
+    for (const i of [0, 1, 2, 3, 4, 5, 13, 14]) expect(g[i].gearTri.includes(1), `part ${i}`).toBe(false);
+  });
   it('gives paint coordinates along and around the fuselage, and up the fin', () => {
     const f = an.meshes[0];
     for (let v = 0; v < f.src.length; v++) {

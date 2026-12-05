@@ -2070,7 +2070,7 @@
   },
   "a320-dl": {
    "file": "licensed/a320-dl.glb",
-   "rev": "9051cb04e8",
+   "rev": "7691e582c2",
    "name": "White Airbus A320-200",
    "cls": "narrowbody",
    "length": 37.57,
@@ -2113,7 +2113,7 @@
   },
   "b38m-dl": {
    "file": "licensed/b38m-dl.glb",
-   "rev": "f73a0acb5a",
+   "rev": "46eebfdac8",
    "name": "737 Max-8 (Free)",
    "cls": "narrowbody",
    "length": 39.47,
@@ -2199,7 +2199,7 @@
   },
   "a20n-dl": {
    "file": "licensed/a20n-dl.glb",
-   "rev": "13580bb542",
+   "rev": "45354fec6f",
    "name": "Airbus A320-Neo Low poly",
    "cls": "narrowbody",
    "length": 37.57,
@@ -2242,7 +2242,7 @@
   },
   "a321-dl": {
    "file": "licensed/a321-dl.glb",
-   "rev": "26cc9ee25f",
+   "rev": "aba0cc1bc2",
    "name": "Generic Airbus A321",
    "cls": "narrowbody",
    "length": 44.51,
@@ -2285,7 +2285,7 @@
   },
   "b738-dl": {
    "file": "licensed/b738-dl.glb",
-   "rev": "8bc61af773",
+   "rev": "25c8f5e61c",
    "name": "B737-800 Blank Livery",
    "cls": "narrowbody",
    "length": 39.47,
@@ -2371,7 +2371,7 @@
   },
   "at76-dl": {
    "file": "licensed/at76-dl.glb",
-   "rev": "71ad377fac",
+   "rev": "7b8b5d7370",
    "name": "Atr_72_-_600 Domestic Airlines",
    "cls": "turboprop",
    "length": 27.17,
@@ -2414,7 +2414,7 @@
   },
   "dh8d-dl": {
    "file": "licensed/dh8d-dl.glb",
-   "rev": "cb3ae9f576",
+   "rev": "07d7440e09",
    "name": "Bombardier Dash 8-Q400",
    "cls": "turboprop",
    "length": 32.83,
@@ -2457,7 +2457,7 @@
   },
   "crj2-dl": {
    "file": "licensed/crj2-dl.glb",
-   "rev": "f54744fc6e",
+   "rev": "d98d0f666e",
    "name": "Bombardier Crj 200",
    "cls": "regional",
    "length": 26.77,

@@ -2,15 +2,16 @@ import { detectPhase, type PhaseMemory } from '../../shared/phase';
 import type { RunwayMatch, AirportIndex, Airport } from '../../shared/airports';
 import type { FlightPhase } from '../../shared/types';
 import { haversineM, lerp } from '../../shared/geo';
-import { RunwayUsage, type RunwayAssignment } from '../../shared/runwayUsage';
+import { RunwayUsage, isEstablished, referenceAirport, type RunwayAssignment } from '../../shared/runwayUsage';
 import type { AircraftStore, LiveAircraft } from '../state/aircraftStore';
 import { flightPhases, flightRunways, type RunwayLabel } from '../state/phases';
+import { flightInfo } from '../state/flightInfo';
 import type { GroundHeights } from './ground';
 import { nowMs } from '../state/aircraftStore';
 
 export interface TrackedPhase {
   phase: FlightPhase;
-  /** Best geometric runway match (whatever runway the aircraft is closest to being aligned with). */
+  /** Best geometric runway match at the reference airport (a match at another airport is dropped; see referenceAirport). */
   runway?: RunwayMatch;
   /** The runway this aircraft is landing on / departing from (see shared/runwayUsage.ts). */
   assigned?: RunwayAssignment;
@@ -114,12 +115,16 @@ export class PhaseTracker {
       this.airports,
       prev?.memory,
     );
-    // Reference airport for heights: the matched runway's airport, else the nearest airport within 40 km.
-    const ref = r.runway?.airport ?? this.airports!.nearest(pose.lat, pose.lon, 40_000)?.airport ?? prev?.ref;
+    // Reference airport (heights, runway assignment, ground cameras): the route's airport when known, else the runway it
+    // is lined up with, else the largest airport nearby (see referenceAirport).
+    const info = flightInfo.value[a.hex];
+    const route = typeof info === 'object' ? { origin: info.origin?.icao ?? info.origin?.iata, destination: info.destination?.icao ?? info.destination?.iata } : undefined;
+    const pick = referenceAirport(this.airports!, pose, r.phase, r.runway, route);
+    const ref = pick.airport ?? prev?.ref;
     const targetOffsetM = ref ? this.ground.offsetM(ref) : (prev?.targetOffsetM ?? 0);
     const t: TrackedPhase = {
       phase: r.phase,
-      runway: r.runway,
+      runway: pick.match,
       ref,
       aglFt: r.aglFt,
       memory: r.memory,
@@ -128,7 +133,7 @@ export class PhaseTracker {
       landedAt: prev?.landedAt,
     };
     if (prev?.phase === 'landing' && r.phase === 'ground') t.landedAt = now;
-    t.assigned = this.assignRunway(a.hex, t, prev, { lat: pose.lat, lon: pose.lon }, now);
+    t.assigned = this.assignRunway(a.hex, t, pick.match, prev, { lat: pose.lat, lon: pose.lon }, now);
     this.tracked.set(a.hex, t);
     if (prev?.phase !== t.phase) for (const l of this.listeners) l(a.hex, prev?.phase, t.phase, t);
     return t;
@@ -139,11 +144,10 @@ export class PhaseTracker {
    * aligned on final / rolling → that runway; descending towards an airport → the arrival runway in use; taxiing out
    * → the departure runway in use; climbing out → keep the runway it took off from.
    */
-  private assignRunway(hex: string, t: TrackedPhase, prev: TrackedPhase | undefined, pos: { lat: number; lon: number }, now: number): RunwayAssignment | undefined {
-    const m = t.runway;
+  private assignRunway(hex: string, t: TrackedPhase, m: TrackedPhase['runway'], prev: TrackedPhase | undefined, pos: { lat: number; lon: number }, now: number): RunwayAssignment | undefined {
     const fromMatch = (kind: 'arr' | 'dep'): RunwayAssignment | undefined =>
       m && { airport: m.airport, runway: m.runway, end: m.end, far: m.far, kind, source: 'aligned' };
-    const established = !!m && m.headingDiff < 15 && Math.abs(m.crossM) < 600 && m.alongM > -20_000;
+    const established = !!m && isEstablished(m) && m.alongM > -20_000;
     if ((t.phase === 'approach' || t.phase === 'landing') && established) {
       if (t.phase === 'landing' || m!.alongM > -10_000) this.usage.record(m!.airport, hex, m!.end, 'arr', now);
       return fromMatch('arr');

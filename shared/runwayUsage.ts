@@ -8,7 +8,8 @@
  *  4. geometry: the straight-in end facing the aircraft (arrivals only).
  * For parallel runways the aircraft's lateral position picks between the candidates in the active direction.
  */
-import type { Airport, Runway, RunwayEnd } from './airports';
+import type { Airport, AirportIndex, Runway, RunwayEnd, RunwayMatch } from './airports';
+import type { FlightPhase } from './types';
 import { angleDiff, bearingDeg, haversineM, trackOffsets } from './geo';
 
 export type RunwayUse = 'arr' | 'dep';
@@ -103,6 +104,48 @@ export class RunwayUsage {
   clear() {
     this.byAirport.clear();
   }
+}
+
+/** Lined up with a runway on final, or rolling on it: the runway is then certain. */
+export function isEstablished(m: RunwayMatch): boolean {
+  return m.onRunway || (m.headingDiff < 15 && Math.abs(m.crossM) < 600 && m.alongM > -20_000);
+}
+
+const SIZE_RANK: Record<Airport['kind'], number> = { L: 0, M: 1, S: 2 };
+
+/**
+ * The airport an aircraft is arriving at or departing from, and the runway match that may be used for it.
+ *  1. Its route (destination when arriving, origin when departing), when known and within 60 km. A runway match at
+ *     another airport is then ignored: crossing a city airfield's centreline on the way in is not landing there.
+ *  2. The airport it is lined up with or rolling on.
+ *  3. On the ground: the airport it is standing at (within 3 km).
+ *  4. The largest airport within 40 km, nearest first among equals; airports without runways are skipped.
+ *  5. Whatever runway it is loosely aligned with.
+ */
+export function referenceAirport(
+  index: AirportIndex,
+  pos: { lat: number; lon: number },
+  phase: FlightPhase,
+  match: RunwayMatch | undefined,
+  route?: { origin?: string; destination?: string },
+): { airport?: Airport; match?: RunwayMatch } {
+  const arriving = phase === 'descent' || phase === 'approach' || phase === 'landing';
+  const departing = phase === 'takeoff_roll' || phase === 'climb';
+  const codes = arriving ? [route?.destination] : departing ? [route?.origin] : [route?.destination, route?.origin];
+  const onRoute = codes
+    .map((c) => index.get(c))
+    .filter((a): a is Airport => !!a && a.runways.length > 0)
+    .map((a) => ({ a, d: haversineM(pos.lat, pos.lon, a.lat, a.lon) }))
+    .filter((x) => x.d < 60_000)
+    .sort((x, y) => x.d - y.d)[0]?.a;
+  if (onRoute) return { airport: onRoute, match: match?.airport.ident === onRoute.ident ? match : undefined };
+  if (match && isEstablished(match)) return { airport: match.airport, match };
+  const near = index.within(pos.lat, pos.lon, 40_000).filter((x) => x.airport.runways.length > 0);
+  const here = phase === 'ground' || phase === 'takeoff_roll' ? near.find((x) => x.distM < 3_000) : undefined;
+  if (here) return { airport: here.airport, match: match?.airport.ident === here.airport.ident ? match : undefined };
+  const big = near.sort((x, y) => SIZE_RANK[x.airport.kind] - SIZE_RANK[y.airport.kind] || x.distM - y.distM)[0]?.airport;
+  if (big) return { airport: big, match: match?.airport.ident === big.ident ? match : undefined };
+  return { airport: match?.airport, match };
 }
 
 function best(v: Map<string, { w: number; hdg: number }>): { ident: string; w: number; hdg: number } | undefined {

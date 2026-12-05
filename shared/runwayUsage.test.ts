@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AirportIndex, type CompactAirportFile } from './airports';
 import { destinationPoint } from './geo';
-import { RunwayUsage } from './runwayUsage';
+import { RunwayUsage, referenceAirport } from './runwayUsage';
 import airportsJson from '../data/airports.json';
 
 const index = AirportIndex.fromCompact(airportsJson as unknown as CompactAirportFile);
@@ -53,6 +53,25 @@ describe('runway in use', () => {
     const a = u.assign(DEL, 'arr', T, { from: east, wind: { dir: 280, kt: 12 } })!;
     expect(a.source).toBe('wind');
     expect(a.end.hdg).toBeGreaterThan(250);
+  });
+
+  it('keeps an arrival on its destination when it crosses a city airfield on the way in', () => {
+    // Over Safdarjung (VIDD, runway 12/30) on a 285° track towards Delhi 28: loosely "aligned" with VIDD 30.
+    const VIDD = index.get('VIDD')!;
+    const rw = VIDD.runways[0];
+    const m = { airport: VIDD, runway: rw, end: rw.he, far: rw.le, distToEndM: 900, alongM: -900, crossM: 750, headingDiff: 20, onRunway: false };
+    const over = { lat: VIDD.lat, lon: VIDD.lon };
+    // Route known: the destination wins and the VIDD match is dropped.
+    expect(referenceAirport(index, over, 'descent', m, { origin: 'BOM', destination: 'VIDP' })).toEqual({ airport: DEL, match: undefined });
+    // Route unknown: the large airport 11 km away beats the medium airfield underneath.
+    expect(referenceAirport(index, over, 'descent', m).airport?.ident).toBe('VIDP');
+    // Really lined up on VIDD 30 with no route: that is where it is landing.
+    const lined = { ...m, crossM: 40, headingDiff: 3 };
+    expect(referenceAirport(index, over, 'approach', lined)).toEqual({ airport: VIDD, match: lined });
+    // Standing at an airfield: that airfield.
+    expect(referenceAirport(index, { lat: rw.le.lat, lon: rw.le.lon }, 'ground', undefined).airport?.ident).toBe('VIDD');
+    // A departure uses its origin, not its destination.
+    expect(referenceAirport(index, west, 'climb', undefined, { origin: 'DEL', destination: 'BOM' }).airport?.ident).toBe('VIDP');
   });
 
   it('picks the parallel runway the aircraft is actually lined up with', () => {

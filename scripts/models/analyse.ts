@@ -246,6 +246,97 @@ export function analyse(meshes: MeshIn[]): Analysis {
     }
   }
 
+  // The test above finds the parts that touch the ground (wheels, axles), but the legs, braces and doors above them are
+  // often separate parts ending short of the ground, or welded to the belly or wing. Group the parts found into legs
+  // (nose gear, left and right main gear) and add what hangs below the belly within each leg's footprint.
+  // "Hangs" means upright: legs, braces and open doors are at least about as tall as they are long or wide. Skin under
+  // the belly or wing near the wheels (fairings, wheel-well rims, the wing underside) is flat and stays, or it would
+  // leave a hole when the gear retracts. So do the engines, whatever hangs below them.
+  const belly = axisY - halfH;
+  const legs: Box[] = [];
+  for (const [c, b] of boxes) {
+    if (kind.get(c) !== 'gear') continue;
+    const near = legs.find((l) => b.min[0] < l.max[0] + 1 && b.max[0] > l.min[0] - 1 && b.min[2] < l.max[2] + 1 && b.max[2] > l.min[2] - 1);
+    if (!near) legs.push({ min: [...b.min] as V3, max: [...b.max] as V3 });
+    else
+      for (let k = 0; k < 3; k++) {
+        near.min[k] = Math.min(near.min[k], b.min[k]);
+        near.max[k] = Math.max(near.max[k], b.max[k]);
+      }
+  }
+  // Main gear legs slope sideways up to their hinge under the wing, so a leg reaches further sideways than fore and aft
+  // of its wheels.
+  const pad = Math.max(0.6, 0.3 * radius);
+  const side = Math.max(pad, radius);
+  const legZones = legs.map((l) => ({ min: [l.min[0] - side, -Infinity, l.min[2] - pad] as V3, max: [l.max[0] + side, axisY, l.max[2] + pad] as V3 }));
+  const inLeg = (x: number, z: number) => legZones.some((l) => x >= l.min[0] && x <= l.max[0] && z >= l.min[2] && z <= l.max[2]);
+  // Pieces of a mesh with their own run of indices ("islands"): finer than the parts welded by position above, since
+  // many models weld engines, struts and doors to the wing or belly.
+  const islands = meshes.map((m) => {
+    const par = new Int32Array(m.pos.length / 3).map((_, i) => i);
+    const f = (a: number): number => {
+      while (par[a] !== a) a = par[a] = par[par[a]];
+      return a;
+    };
+    for (let t = 0; t < m.idx.length; t += 3) {
+      const r = f(m.idx[t]);
+      par[f(m.idx[t + 1])] = r;
+      par[f(m.idx[t + 2])] = r;
+    }
+    const box = new Map<number, Box>();
+    for (let v = 0; v < par.length; v++) {
+      const r = f(v);
+      let b = box.get(r);
+      if (!b) box.set(r, (b = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] }));
+      for (let k = 0; k < 3; k++) {
+        b.min[k] = Math.min(b.min[k], m.pos[v * 3 + k]);
+        b.max[k] = Math.max(b.max[k], m.pos[v * 3 + k]);
+      }
+    }
+    return { of: f, box };
+  });
+  // Engines: the cowls found above, or any other bulky body beside the fuselage reaching below the belly (a cowl welded
+  // to its pylon), with room behind for the exhaust cone.
+  const engines: Box[] = [...nacelles];
+  const engineLike = (b: Box) => {
+    const dx = b.max[0] - b.min[0];
+    const dy = b.max[1] - b.min[1];
+    const dz = b.max[2] - b.min[2];
+    return Math.min(Math.abs(b.min[0]), Math.abs(b.max[0])) > 0.9 * radius && b.min[0] * b.max[0] > 0 && dx > 0.5 * radius && dy > 0.5 * radius && dz > 0.8 * radius && dx < 2 * radius && dy < 2 * radius && b.min[1] < belly + 0.3 * radius;
+  };
+  for (const [c, b] of boxes) if (kind.get(c) !== 'gear' && engineLike(b)) engines.push(b);
+  for (const isl of islands) for (const b of isl.box.values()) if (engineLike(b) && !legs.some((l) => within(b, grow(l, 0.05)))) engines.push(b);
+  const engineZones = engines.map((b) => {
+    const dz = b.max[2] - b.min[2];
+    return { min: [b.min[0] - 0.05 * radius, b.min[1] - 0.05 * radius, b.min[2] - 0.35 * dz] as V3, max: [b.max[0] + 0.05 * radius, b.max[1], b.max[2] + 0.05 * dz] as V3 };
+  });
+  const inEngine = (x: number, y: number, z: number) => engineZones.some((e) => x >= e.min[0] && x <= e.max[0] && y >= e.min[1] && y <= e.max[1] && z >= e.min[2] && z <= e.max[2]);
+  const centreInEngine = (b: Box) => inEngine((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2);
+  // Upright: about as tall as it is long or wide (legs, braces), or a vertical plate (an open door).
+  const upright = (b: Box) => {
+    const dy = b.max[1] - b.min[1];
+    const flat = [b.max[0] - b.min[0], b.max[2] - b.min[2]];
+    return dy >= 0.35 * Math.max(...flat) || (dy >= 0.15 * radius && dy >= 1.5 * Math.min(...flat));
+  };
+  // Doors reach further fore and aft of their leg than the leg itself.
+  const nearLeg = (b: Box) => {
+    const x = (b.min[0] + b.max[0]) / 2;
+    const z = (b.min[2] + b.max[2]) / 2;
+    return legZones.some((l) => x >= l.min[0] && x <= l.max[0] && z >= l.min[2] - radius && z <= l.max[2] + radius);
+  };
+  const hangs = (b: Box) => b.max[1] <= axisY && b.min[1] < belly - 0.1 * radius && upright(b) && Math.max(b.max[0] - b.min[0], b.max[2] - b.min[2]) < 2.5 * radius && nearLeg(b) && !centreInEngine(b);
+  // Small pieces inside a leg's own outline (the top of the leg, side stays, torque links) belong to it even above the
+  // belly.
+  const legBoxes = legs.map((l) => ({ min: l.min.map((v) => v - 0.3) as V3, max: l.max.map((v) => v + 0.3) as V3 }));
+  const inLegBox = (b: Box) => b.max[1] <= axisY && Math.max(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]) < 0.8 * radius && legBoxes.some((l) => within(b, l)) && !centreInEngine(b);
+  const hanging = (b: Box) => hangs(b) || inLegBox(b);
+  for (const [c, b] of boxes) if (!kind.get(c) && hanging(b)) kind.set(c, 'gear');
+  const islandGear = islands.map(({ of, box }) => {
+    const yes = new Set<number>();
+    for (const [r, b] of box) if (hanging(b)) yes.add(r);
+    return (v: number) => yes.has(of(v));
+  });
+
   // Wingtip level, to tell winglets (near-vertical surfaces rising above it) from the wing itself.
   const tipYs: number[] = [];
   for (const m of meshes) for (let i = 0; i < m.pos.length; i += 3) if (Math.abs(m.pos[i]) > 0.455 * span) tipYs.push(m.pos[i + 1]);
@@ -288,7 +379,21 @@ export function analyse(meshes: MeshIn[]): Analysis {
       const e = Math.hypot(cx / radius, (cy - axisY) / halfH);
       const kinds = [i0, i1, i2].map((i) => kind.get(find(ids[mi][i])));
       let zn: number = ZONE.NONE;
-      if (kinds.every((k) => k === 'gear')) {
+      // Gear welded into the body mesh itself, within a leg's footprint: triangles below the belly that do not face up or
+      // down, and slender upright ones (strut sides) reaching from well below it up into the wing. Skin faces up or
+      // down, so the belly, fairings and wing underside stay.
+      const yMin = Math.min(P(i0, 1), P(i1, 1), P(i2, 1));
+      const yMax = Math.max(P(i0, 1), P(i1, 1), P(i2, 1));
+      const e0 = Math.hypot(ax, ay, az);
+      const e1 = Math.hypot(bx, by, bz);
+      const e2 = Math.hypot(P(i2, 0) - P(i1, 0), P(i2, 1) - P(i1, 1), P(i2, 2) - P(i1, 2));
+      const thin = nl / Math.max(e0, e1, e2, 1e-9) < 0.12 * radius;
+      const hangs =
+        !kinds.includes('engine') &&
+        inLeg(cx, cz) &&
+        !inEngine(cx, cy, cz) &&
+        (islandGear[mi](i0) || (yMax < belly - 0.05 * radius && Math.abs(ny) < 0.7) || (thin && Math.abs(ny) < 0.5 && yMin < belly - 0.15 * radius && cy < belly + 0.5 * radius));
+      if (kinds.every((k) => k === 'gear') || hangs) {
         gearTri[t] = 1;
         counts.gearTris++;
       } else if (kinds.every((k) => k === 'engine')) zn = ZONE.ENGINE;
