@@ -2,6 +2,7 @@ import { CustomHeightmapTerrainProvider, Math as CesiumMath, WebMercatorTilingSc
 import type { AirportIndex } from '../../shared/airports';
 import { BLEND_M, flatSite, flattenHeight, terrariumHeight, type FlatSite } from '../../shared/terrainFlatten';
 import { haversineM } from '../../shared/geo';
+import { decodePng } from '../../shared/png';
 
 /**
  * Real 3D terrain for the whole world without a key: the open "Terrain Tiles" elevation set on AWS (Tilezen/Mapzen
@@ -13,6 +14,7 @@ import { haversineM } from '../../shared/geo';
  *  - Every airport is flattened to its field elevation and blended into the surrounding terrain
  *    (shared/terrainFlatten.ts), so runways are level while table-top drops and mountains around them are real.
  *  - Sea floor is clamped to 0. Levels beyond the source's zoom are interpolated from the deepest tile.
+ *  - Tiles are decoded byte-exact (shared/png.ts), not through a canvas, which would add 256 m spikes.
  */
 export const TERRAIN_TILES = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium';
 export const TERRAIN_CREDIT = 'Terrain: Tilezen Terrain Tiles (SRTM, GMTED2010, ETOPO1 and others)';
@@ -123,12 +125,11 @@ export class OpenTerrain {
     try {
       const res = await fetch(`${TERRAIN_TILES}/${key}.png`, { mode: 'cors', credentials: 'omit' });
       if (!res.ok) throw new Error(`terrain ${key}: HTTP ${res.status}`);
-      const bmp = await createImageBitmap(await res.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-      const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(PX, PX) : Object.assign(document.createElement('canvas'), { width: PX, height: PX });
-      const ctx = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
-      ctx.drawImage(bmp, 0, 0, PX, PX);
-      bmp.close();
-      const px = ctx.getImageData(0, 0, PX, PX).data;
+      // Decode the PNG ourselves: the browser's canvas readback changes isolated bytes, which turns into 256 m
+      // needles in a Terrarium height (see shared/png.ts).
+      const png = await decodePng(new Uint8Array(await res.arrayBuffer()));
+      if (png.width !== PX || png.height !== PX) throw new Error(`terrain ${key}: ${png.width}×${png.height} tile`);
+      const px = png.rgba;
       const out = new Uint16Array(PX * PX);
       for (let i = 0; i < PX * PX; i++) out[i] = enc(terrariumHeight(px[i * 4], px[i * 4 + 1], px[i * 4 + 2]));
       return out;

@@ -7,12 +7,14 @@ import {
   Color,
   Math as CesiumMath,
   PostProcessStage,
+  Transforms,
   type Viewer,
 } from 'cesium';
 import type { WeatherInfo } from '../../shared/types';
 import { destinationPoint, FT_TO_M, clamp } from '../../shared/geo';
 import { skyTone, solarElevationDeg } from '../../shared/sun';
-import { CLOUD_SHAPES, COVER_FRACTION, cloudLayersFrom, cloudLight, horizonDipDeg, type CloudKind } from '../../shared/clouds';
+import { CLOUD_SHAPES, COVER_FRACTION, DECK_COVERAGE, DECK_STYLES, cloudLayersFrom, cloudLight, deckLight, horizonDipDeg, type CloudKind } from '../../shared/clouds';
+import { CloudDeck, type DeckLayer } from './cloudDeck';
 import type { BaseLayers } from './baseLayers';
 import { StarField } from './stars';
 import { limitingMagnitude } from '../../shared/stars';
@@ -43,6 +45,8 @@ export class SkyController {
   private readonly fog: PostProcessStage;
   private readonly clouds: CloudCollection;
   private readonly stars: StarField;
+  private readonly deck: CloudDeck;
+  private deckHeightM = 3000;
   private weather: WeatherInfo | null = null;
   private visibilityM = 50_000;
   private density = 0;
@@ -98,6 +102,9 @@ export class SkyController {
       },
     });
     this.fog.enabled = false;
+    // The cloud sea goes first: the visibility fog then hazes it like everything else.
+    this.deck = new CloudDeck(viewer);
+    viewer.scene.postProcessStages.add(this.deck.postProcess);
     viewer.scene.postProcessStages.add(this.fog);
     this.clouds = viewer.scene.primitives.add(new CloudCollection({ noiseDetail: 16 }));
     this.stars = new StarField(viewer);
@@ -114,6 +121,7 @@ export class SkyController {
     if (!opts.effects || opts.maxClouds === 0) {
       this.clouds.removeAll();
       this.cloudMeta = [];
+      this.deck.setLayers([]);
     }
   }
 
@@ -139,6 +147,7 @@ export class SkyController {
       this.base.setTileTone(tone.brightness, tone.tint);
       this.tintFog();
       this.lightClouds(elev);
+      this.deck.setLight(deckLight(elev + horizonDipDeg(Math.max(this.deckHeightM, cam.height))));
       this.stars.setLimit(limitingMagnitude(elev, cam.height, this.visibilityM));
     }
     // Fog: only meaningful when visibility is reduced and the camera is low (inside the haze layer).
@@ -151,7 +160,11 @@ export class SkyController {
       this.density = (3 / Math.max(150, this.visibilityM)) * inLayer;
       this.skyAmount = clamp((1 - this.visibilityM / 8000) * inLayer, 0, 0.75);
     }
-    if (focus && this.effects && this.maxClouds > 0) this.updateClouds(focus);
+    const cloudsOn = this.effects && this.maxClouds > 0;
+    if (focus && cloudsOn) this.updateClouds(focus);
+    // The sunrise / sunset sky is not weather: everyone gets it, except on the battery-saving quality.
+    this.deck.enabled = this.maxClouds > 0;
+    this.deck.update(now);
   }
 
   /** Fog gets darker at night (it scatters whatever light there is). */
@@ -182,10 +195,13 @@ export class SkyController {
     this.cloudKey = key;
     this.clouds.removeAll();
     this.cloudMeta = [];
+    this.setDeck(focus, layers);
     if (!layers.length) return;
     const rand = mulberry32(Math.abs(Math.round(focus.lat * 100) * 7919 + Math.round(focus.lon * 100)));
     const share = 1 / Math.max(1, layers.length * 0.75);
     for (const layer of layers) {
+      // Flat layers are drawn by the cloud deck; only heaps and towers are separate 3D clouds.
+      if (layer.kind !== 'towering' && !DECK_STYLES[layer.kind].nearPuffs) continue;
       const shape = CLOUD_SHAPES[layer.kind];
       const n = Math.max(1, Math.round(this.maxClouds * (COVER_FRACTION[layer.cover] ?? 0) * shape.density * share));
       const baseM = this.groundM + layer.baseFt * FT_TO_M;
@@ -224,6 +240,32 @@ export class SkyController {
     this.lightClouds(solarElevationDeg(CesiumMath.toDegrees(cam.latitude), CesiumMath.toDegrees(cam.longitude), sceneNowMs()));
   }
 
+  /** Hand every flat layer to the cloud deck, which draws it out to the horizon. */
+  private setDeck(focus: { lat: number; lon: number }, layers: ReturnType<typeof cloudLayersFrom>) {
+    const decks: DeckLayer[] = [];
+    for (const l of layers) {
+      if (l.kind === 'towering') continue;
+      const style = DECK_STYLES[l.kind];
+      decks.push({
+        heightM: this.groundM + l.baseFt * FT_TO_M + style.thicknessM * 0.5,
+        coverage: DECK_COVERAGE[l.cover] ?? 0.3,
+        style,
+        nearFadeM: style.nearPuffs ? CLOUD_SHAPES[l.kind].radiusM : 0,
+      });
+    }
+    this.deck.setLayers(decks);
+    if (decks.length) this.deckHeightM = decks.reduce((s, d) => s + d.heightM, 0) / decks.length;
+    // Clouds drift with the wind aloft: the surface wind, stronger and veered a little with height.
+    const kt = Math.max(8, (this.weather?.windKt ?? 6) * 2.2);
+    const towards = CesiumMath.toRadians((this.weather?.windDir ?? 270) + 180 + 20);
+    const p = Cartesian3.fromDegrees(focus.lon, focus.lat);
+    const enu = Transforms.eastNorthUpToFixedFrame(p);
+    const east = Cartesian3.fromElements(enu[0], enu[1], enu[2]);
+    const north = Cartesian3.fromElements(enu[4], enu[5], enu[6]);
+    const ms = kt * 0.514444;
+    this.deck.setWind(ms * Math.sin(towards), ms * Math.cos(towards), east, north);
+  }
+
   /** Grey of each kind: thick and low cloud is darker, thin ice cloud is bright. */
   private shadeOf(kind: CloudKind, level: number, levels: number) {
     if (kind === 'towering') return 0.7 + (0.3 * level) / Math.max(1, levels - 1);
@@ -243,6 +285,7 @@ export class SkyController {
 
   destroy() {
     this.viewer.scene.postProcessStages.remove(this.fog);
+    this.deck.destroy();
     this.viewer.scene.primitives.remove(this.clouds);
     this.stars.destroy();
   }

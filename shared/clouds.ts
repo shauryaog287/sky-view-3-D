@@ -115,3 +115,80 @@ export function cloudLight(elevDeg: number): { rgb: [number, number, number]; br
   }
   return { rgb: [0.5, 0.55, 0.7], brightness: 0.14 };
 }
+
+/**
+ * How each kind is drawn as a continuous deck (the cloud sea seen from above, the ceiling seen from below):
+ * size of the lumps (m), how thick the layer is (m), how strongly the lumps catch the light, opacity, and whether
+ * near puffs are drawn as separate 3D clouds instead (the deck then only fills in the distance).
+ */
+export interface DeckStyle {
+  kindId: number;
+  featureM: number;
+  thicknessM: number;
+  bump: number;
+  opacity: number;
+  nearPuffs: boolean;
+}
+
+export const DECK_STYLES: Record<Exclude<CloudKind, 'towering'>, DeckStyle> = {
+  cumulus: { kindId: 0, featureM: 2200, thicknessM: 1200, bump: 1.6, opacity: 1, nearPuffs: true },
+  stratocumulus: { kindId: 1, featureM: 3600, thicknessM: 700, bump: 1.25, opacity: 1, nearPuffs: false },
+  stratus: { kindId: 2, featureM: 5500, thicknessM: 450, bump: 0.35, opacity: 1, nearPuffs: false },
+  altocumulus: { kindId: 3, featureM: 850, thicknessM: 350, bump: 0.9, opacity: 0.95, nearPuffs: false },
+  altostratus: { kindId: 4, featureM: 6000, thicknessM: 900, bump: 0.25, opacity: 0.85, nearPuffs: false },
+  cirrus: { kindId: 5, featureM: 5000, thicknessM: 400, bump: 0, opacity: 0.55, nearPuffs: false },
+};
+
+/** Share of the deck's area that is cloud for a METAR cover (the shader's threshold). */
+export const DECK_COVERAGE: Record<string, number> = { FEW: 0.14, SCT: 0.36, BKN: 0.68, OVC: 0.97 };
+
+export type Rgb = [number, number, number];
+
+/**
+ * Light and sky colours for the sun's elevation as seen from the camera (horizon dip included): direct sun and sky
+ * light on cloud decks, the horizon band toward the sun and away from it (where distant cloud fades to), the zenith
+ * blue, and how strongly this twilight sky is painted over the plain atmosphere (0 by day and at night).
+ */
+export interface DeckLight {
+  sun: Rgb;
+  ambient: Rgb;
+  /** Horizon band toward the sun (orange at sunrise and sunset) and away from it (the pink belt). */
+  hazeSun: Rgb;
+  hazeAway: Rgb;
+  zenith: Rgb;
+  skyAlpha: number;
+}
+
+/**
+ * Keyframes from photographs of cloud seas: white decks and pale haze by day; gold light and a warm horizon as the
+ * sun gets low; orange-pink tops with blue-violet shadows at sunrise and sunset under an orange band and a deep
+ * blue sky; a blue deck under a thin red band in civil twilight; near-black at night.
+ */
+const DECK_KEYS: [number, DeckLight][] = [
+  [-18, { sun: [0, 0, 0], ambient: [0.025, 0.03, 0.05], hazeSun: [0.02, 0.025, 0.04], hazeAway: [0.015, 0.02, 0.035], zenith: [0.01, 0.015, 0.03], skyAlpha: 0 }],
+  [-10, { sun: [0, 0, 0], ambient: [0.07, 0.09, 0.19], hazeSun: [0.3, 0.12, 0.1], hazeAway: [0.06, 0.07, 0.13], zenith: [0.03, 0.05, 0.12], skyAlpha: 0.55 }],
+  [-4, { sun: [0.32, 0.1, 0.08], ambient: [0.24, 0.3, 0.58], hazeSun: [0.98, 0.4, 0.14], hazeAway: [0.3, 0.3, 0.52], zenith: [0.07, 0.14, 0.34], skyAlpha: 0.85 }],
+  [0, { sun: [1.0, 0.5, 0.26], ambient: [0.34, 0.34, 0.54], hazeSun: [1.0, 0.55, 0.2], hazeAway: [0.62, 0.52, 0.68], zenith: [0.14, 0.3, 0.62], skyAlpha: 0.85 }],
+  [5, { sun: [1.0, 0.78, 0.55], ambient: [0.46, 0.48, 0.62], hazeSun: [1.0, 0.78, 0.5], hazeAway: [0.62, 0.7, 0.86], zenith: [0.2, 0.42, 0.78], skyAlpha: 0.55 }],
+  [15, { sun: [1.0, 0.97, 0.92], ambient: [0.52, 0.57, 0.67], hazeSun: [0.88, 0.91, 0.96], hazeAway: [0.75, 0.82, 0.92], zenith: [0.24, 0.48, 0.84], skyAlpha: 0 }],
+];
+
+export function deckLight(elevDeg: number): DeckLight {
+  const keys = DECK_KEYS;
+  if (elevDeg <= keys[0][0]) return keys[0][1];
+  if (elevDeg >= keys[keys.length - 1][0]) return keys[keys.length - 1][1];
+  let i = 1;
+  while (keys[i][0] < elevDeg) i++;
+  const [e0, a] = keys[i - 1];
+  const [e1, b] = keys[i];
+  const k = (elevDeg - e0) / (e1 - e0);
+  const mix = (x: Rgb, y: Rgb): Rgb => [x[0] + (y[0] - x[0]) * k, x[1] + (y[1] - x[1]) * k, x[2] + (y[2] - x[2]) * k];
+  return {
+    sun: mix(a.sun, b.sun),
+    ambient: mix(a.ambient, b.ambient),
+    hazeSun: mix(a.hazeSun, b.hazeSun),
+    hazeAway: mix(a.hazeAway, b.hazeAway),
+    zenith: mix(a.zenith, b.zenith),
+    skyAlpha: a.skyAlpha + (b.skyAlpha - a.skyAlpha) * k,
+  };
+}
