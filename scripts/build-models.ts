@@ -72,6 +72,7 @@ for (const def of MODELS) {
       livery: def.livery,
       gear: def.gear,
       ...(built.lights ? { lights: built.lights } : {}),
+      ...(built.glass ? { glass: built.glass } : {}),
       source: 'generated',
     };
     console.log(`${def.id.padEnd(5)} ${(glb.length / 1024).toFixed(0).padStart(4)} KiB ${String(built.b.triangles()).padStart(6)} tris  ${((performance.now() - t0) / 1000).toFixed(1)} s  ${def.name}`);
@@ -80,6 +81,15 @@ for (const def of MODELS) {
 }
 // Keep imported (licensed) models and their type mappings: they take precedence over generated ones.
 for (const [id, m] of Object.entries(prev.models)) if (m.source !== 'generated') manifest.models[id] = m;
+// Imported models get the window rows of the generated model of their type (same length, so the same paint
+// coordinates); their own windows are found in the shader by colour within these rows.
+for (const [id, m] of Object.entries(manifest.models)) {
+  if (m.source === 'generated') continue;
+  const type = Object.entries(prev.types).find(([, v]) => v === id)?.[0] ?? Object.values(prev.liveries ?? {}).flatMap((l) => Object.entries(l)).find(([, v]) => v === id)?.[0];
+  const gen = MODELS.find((d) => type && d.types.includes(type));
+  const glass = gen && manifest.models[gen.id]?.glass;
+  if (glass) manifest.models[id] = { ...m, glass };
+}
 for (const [t, id] of Object.entries(prev.types)) if (prev.models[id] && prev.models[id].source !== 'generated') manifest.types[t] = id;
 if (prev.liveries) manifest.liveries = prev.liveries;
 

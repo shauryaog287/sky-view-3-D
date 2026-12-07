@@ -1074,3 +1074,26 @@ select {
 .fineprint a {
   color: var(--text-dim);
 }
+
+/* Window-seat view: the cabin wall around a rounded aircraft window (pointer events pass through to the globe). */
+.window-seat {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+.window-seat::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(78vw, 62vh);
+  height: min(100vw, 82vh);
+  transform: translate(-50%, -50%);
+  border-radius: 46% / 38%;
+  box-shadow:
+    0 0 0 14px #cfc9bf,
+    0 0 0 22px #b9b2a6,
+    0 0 0 200vmax #e3ded5,
+    inset 0 0 40px rgba(0, 0, 0, 0.45);
+}

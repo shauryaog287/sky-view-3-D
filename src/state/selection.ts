@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals';
 
-export type CameraMode = 'free' | 'orbit' | 'chase' | 'cockpit' | 'tower' | 'runway';
+export type CameraMode = 'free' | 'orbit' | 'chase' | 'cockpit' | 'window' | 'tower' | 'runway';
 
 /** Selected aircraft (info panel) and followed aircraft (camera). */
 export const selectedHex = signal<string | null>(null);

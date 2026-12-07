@@ -160,7 +160,7 @@ function Readout({ label, value, sub }: { label: string; value: string; sub?: st
 
 function CameraButtons({ hex, following, suggestGround }: { hex: string; following: boolean; suggestGround: boolean }) {
   const mode = cameraMode.value;
-  const btn = (m: 'orbit' | 'chase' | 'cockpit' | 'tower' | 'runway', label: string, feature: Parameters<typeof useFeature>[0]) => {
+  const btn = (m: 'orbit' | 'chase' | 'cockpit' | 'window' | 'tower' | 'runway', label: string, feature: Parameters<typeof useFeature>[0]) => {
     const f = useFeature(feature);
     const active = following && mode === m;
     return (
@@ -179,6 +179,7 @@ function CameraButtons({ hex, following, suggestGround }: { hex: string; followi
     <div class="camera-buttons" role="group" aria-label="Camera">
       {btn('chase', 'Chase', 'follow_cam')}
       {btn('orbit', 'Orbit', 'follow_cam')}
+      {btn('window', 'Window seat', 'follow_cam')}
       {btn('cockpit', 'Cockpit', 'cockpit_cam')}
       {btn('tower', 'Tower', 'tower_cam')}
       {btn('runway', 'Runway', 'tower_cam')}
@@ -237,4 +238,10 @@ function RunwayChip({ r }: { r: RunwayLabel }) {
       {!sure && <span class="subtle"> · {r.source === 'traffic' ? 'in use' : 'expected'}</span>}
     </span>
   );
+}
+
+/** Cabin window frame around the window-seat view. */
+export function WindowSeatFrame() {
+  if (cameraMode.value !== 'window' || !followHex.value) return null;
+  return <div class="window-seat" aria-hidden="true" />;
 }

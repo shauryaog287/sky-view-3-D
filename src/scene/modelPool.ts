@@ -1,8 +1,8 @@
-import { Cartesian3, Cartesian4, Color, CustomShader, Model, ShadowMode, UniformType, type Scene } from 'cesium';
+import { Cartesian2, Cartesian3, Cartesian4, Color, CustomShader, Model, ShadowMode, UniformType, type Scene } from 'cesium';
 import { airlineFromCallsign } from '../../shared/airlines';
 import { paintSchemeFor } from '../../shared/liveries';
 import { AircraftLights, type LitAircraft } from './aircraftLights';
-import { modelEntry, modelUrl } from '../../shared/aircraftModels';
+import { modelEntry, modelUrl, type ModelGlass } from '../../shared/aircraftModels';
 import type { FrameAircraft } from './aircraftLayer';
 import { aircraftModelMatrix } from './orientation';
 
@@ -14,6 +14,9 @@ interface Slot {
   shader?: CustomShader;
   livery?: string;
   gearShown?: boolean;
+  /** Last cabin-light setting sent to the shader (avoids re-sending an unchanged uniform every frame). */
+  lit?: number;
+  glassU?: Cartesian4;
 }
 
 const SELECT_COLOR = Color.fromCssColorString('#39d0ff');
@@ -28,19 +31,46 @@ const OFF = new Cartesian4(1, 1, 1, 0);
  * belong to the author's own textures. Colours only, no logos.
  * One shader instance per pooled model; Cesium shares the compiled program.
  */
-function liveryShader(paintAttr: boolean): CustomShader {
+function liveryShader(paintAttr: boolean, glassInfo: ModelGlass | undefined): CustomShader {
   const v4 = () => ({ type: UniformType.VEC4, value: Cartesian4.clone(OFF) });
   // along: 0 tail … 1 nose. h: fuselage height −1 … +1. band: 0 … 1 up the fin (1 on generated winglets).
   const coords = paintAttr
     ? 'vec2 p = fsInput.attributes.paint; float along = p.x; float h = p.y; float band = p.y;'
     : 'vec2 p = fsInput.attributes.texCoord_0; float along = p.x; float h = sin(p.y * 6.2831853); float band = p.y;';
+  // Level height for the belly and cheatline: generated models carry it in `_HGT` (9 where they have no fuselage axis).
+  const level = paintAttr ? 'float hl = h;' : 'float hl = fsInput.attributes.hgt > 8.0 ? h : fsInput.attributes.hgt;';
+  // Glass. Generated models paint it blue-tinted (seals and posts are neutral dark grey, so the tint tells them apart);
+  // imported models have plain black or very dark windows.
+  const glassMask = paintAttr
+    ? '1.0 - smoothstep(0.03, 0.09, lum)'
+    : '(1.0 - smoothstep(0.05, 0.12, lum)) * smoothstep(0.45, 0.7, (d0.b - d0.r) / max(d0.b, 0.002))';
+  const none: [number, number, number, number] = [2, 2, 2, 2];
+  const g = glassInfo ?? { cabin: [], pitch: 0.01, cockpit: 2 };
+  const row = (i: number) => {
+    const r = g.cabin[i] ?? none;
+    return { type: UniformType.VEC4, value: new Cartesian4(r[0], r[1], r[2], r[3]) };
+  };
   return new CustomShader({
-    uniforms: { u_tail: v4(), u_tail2: v4(), u_body: v4(), u_belly: v4(), u_cheat: v4(), u_sweep: v4(), u_engine: v4() },
+    uniforms: {
+      u_tail: v4(),
+      u_tail2: v4(),
+      u_body: v4(),
+      u_belly: v4(),
+      u_cheat: v4(),
+      u_sweep: v4(),
+      u_engine: v4(),
+      u_rowA: row(0),
+      u_rowB: row(1),
+      // x: window pitch (along), y: where the windscreen starts (along), z: cabin lights 0 … 1, w: cockpit lights 0 … 1.
+      u_glass: { type: UniformType.VEC4, value: new Cartesian4(Math.max(g.pitch, 0.002), g.cockpit, 0, 0) },
+    },
     fragmentShaderText: `
       void fragmentMain(FragmentInput fsInput, inout czm_modelMaterial material) {
         float zone = fsInput.attributes.livery;
         ${coords}
-        vec3 d = material.diffuse;
+        ${level}
+        vec3 d0 = material.diffuse;
+        vec3 d = d0;
         // Painted skin is bright; windows, windscreen, seams and intakes are dark and keep their colour.
         float lum = clamp(dot(d, vec3(0.3333)) / 0.88, 0.0, 1.0);
         float skin = smoothstep(0.3, 0.62, lum);
@@ -51,10 +81,37 @@ function liveryShader(paintAttr: boolean): CustomShader {
           d = mix(d, u_engine.rgb, u_engine.a${paintAttr ? ' * skin' : ''});
         } else if (zone > 0.15) {
           d = mix(d, d * u_body.rgb, u_body.a);
-          d = mix(d, u_belly.rgb * lum, u_belly.a * skin * (1.0 - smoothstep(-0.5, -0.42, h)));
-          d = mix(d, u_cheat.rgb, u_cheat.a * skin * step(-0.2, h) * step(h, -0.1) * step(0.13, along) * step(along, 0.9));
+          d = mix(d, u_belly.rgb * lum, u_belly.a * skin * (1.0 - smoothstep(-0.5, -0.42, hl)));
+          d = mix(d, u_cheat.rgb, u_cheat.a * skin * step(-0.2, hl) * step(hl, -0.1) * step(0.13, along) * step(along, 0.9));
           float edge = u_sweep.a * (0.55 + 0.45 * h);
           d = mix(d, u_sweep.rgb * lum, skin * step(along, edge) * step(0.001, u_sweep.a));
+          // Windows and windscreen: tinted, glossy glass that mirrors the sky, lit from inside at night.
+          float glass = (${glassMask}) * step(0.03, along);
+          if (glass > 0.0) {
+            vec3 nEC = normalize(material.normalEC);
+            vec3 vEC = normalize(-fsInput.attributes.positionEC);
+            vec3 upEC = normalize(czm_viewRotation * normalize(fsInput.attributes.positionWC));
+            vec3 r = reflect(-vEC, nEC);
+            float sky = clamp(dot(r, upEC), -1.0, 1.0);
+            float fres = 0.12 + 0.88 * pow(1.0 - clamp(dot(nEC, vEC), 0.0, 1.0), 4.0);
+            // Sky colour in the glass: pale cyan near the horizon, deeper blue higher up, dark ground below.
+            vec3 skyCol = mix(vec3(0.33, 0.58, 0.78), vec3(0.06, 0.2, 0.46), smoothstep(0.05, 0.7, sky));
+            skyCol = mix(vec3(0.03, 0.05, 0.06), skyCol, smoothstep(-0.25, 0.05, sky));
+            float day = 1.0 - max(u_glass.z, u_glass.w) * 0.96;
+            d = mix(d, vec3(0.008, 0.03, 0.06), glass);
+            material.emissive += glass * skyCol * fres * day * 0.9;
+            material.roughness = mix(material.roughness, 0.05, glass);
+            material.specular = mix(material.specular, vec3(0.05), glass);
+            // Night: the cabin is lit (some blinds down), the flight deck only dimly.
+            float inA = step(u_rowA.x, along) * step(along, u_rowA.y) * step(u_rowA.z, h) * step(h, u_rowA.w);
+            float inB = step(u_rowB.x, along) * step(along, u_rowB.y) * step(u_rowB.z, h) * step(h, u_rowB.w);
+            float idx = floor(along / u_glass.x + 0.5);
+            float side = step(0.0, fsInput.attributes.positionMC.x);
+            float rnd = fract(sin(dot(vec2(idx, side), vec2(12.9898, 78.233))) * 43758.5453);
+            float lit = rnd < 0.16 ? 0.08 : 0.7 + 0.3 * rnd;
+            float cock = step(u_glass.y, along) * step(-0.3, h);
+            material.emissive += glass * (max(inA, inB) * lit * u_glass.z * vec3(1.0, 0.74, 0.44) + cock * u_glass.w * vec3(0.16, 0.2, 0.26));
+          }
         }
         material.diffuse = d;
       }`,
@@ -139,6 +196,7 @@ export class ModelPool {
       slot.model.shadows = this.shadows ? ShadowMode.ENABLED : ShadowMode.DISABLED;
       aircraftModelMatrix(f.position, f.pose.heading, f.pose.pitch, f.pose.roll, slot.model.modelMatrix);
       if (slot.ready) this.setGear(slot, this.gearDown(f));
+      this.lightCabin(slot, f);
       slot.model.show = slot.ready && !this.hidden.has(hex);
       if (slot.ready) shown.add(hex);
       if (slot.model.show) lit.push({ matrix: slot.model.modelMatrix, entry: modelEntry(slot.id), landing: this.gearDown(f) || (f.pose.altFt !== null && f.pose.altFt < 10_000), seed: parseInt(hex.slice(-3), 16) / 4096 || 0 });
@@ -162,6 +220,32 @@ export class ModelPool {
     sh.setUniform('u_cheat', paint4(s?.cheat));
     sh.setUniform('u_sweep', paint4(s?.sweep?.[0], s?.sweep?.[1] ?? 0));
     sh.setUniform('u_engine', paint4(s?.engine));
+  }
+
+  /**
+   * Cabin and flight-deck lights after dark. Cabin lights are dimmed for takeoff and landing (gear down), as airlines
+   * do at night; the flight deck shows only a faint glow from the instruments.
+   */
+  private lightCabin(slot: Slot, f: FrameAircraft) {
+    const n = this.night;
+    const cabin = n * (this.gearDown(f) ? 0.55 : 1);
+    const key = Math.round(cabin * 50) * 64 + Math.round(n * 50);
+    if (slot.lit === key) return;
+    slot.lit = key;
+    // Cesium lights models with the sun even when it is below the horizon (no earth shadow), which made aircraft look
+    // sunlit at midnight. After dusk only a faint, cool sky light remains, so the lit cabin windows stand out.
+    const day = 1 - 0.9 * n;
+    slot.model.lightColor = n > 0.001 ? new Cartesian3(day * (1 - 0.15 * n), day * (1 - 0.08 * n), day) : (undefined as unknown as Cartesian3);
+    const ibl = slot.model.imageBasedLighting;
+    if (ibl) ibl.imageBasedLightingFactor = new Cartesian2(1 - 0.8 * n, 1 - 0.6 * n);
+    if (!slot.shader) return;
+    const u = slot.glassU ?? (slot.glassU = new Cartesian4());
+    const e = modelEntry(slot.id).glass;
+    u.x = Math.max(e?.pitch ?? 0.01, 0.002);
+    u.y = e?.cockpit ?? 2;
+    u.z = cabin;
+    u.w = n;
+    slot.shader.setUniform('u_glass', u);
   }
 
   private setGear(slot: Slot, down: boolean) {
@@ -190,7 +274,7 @@ export class ModelPool {
     this.pending.set(id, (this.pending.get(id) ?? 0) + 1);
     this.creating++;
     const entry = modelEntry(id);
-    const shader = entry.livery ? liveryShader(!!entry.paintAttr) : undefined;
+    const shader = entry.livery ? liveryShader(!!entry.paintAttr, entry.glass) : undefined;
     Model.fromGltfAsync({
       url: modelUrl(entry),
       minimumPixelSize: 28,

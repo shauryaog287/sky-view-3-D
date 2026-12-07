@@ -22,6 +22,12 @@ export interface ModelEntry {
   paintAttr?: boolean;
   /** Has a retractable "gear" node. */
   gear: boolean;
+  /**
+   * Where the windows are, for the glass finish and the lit cabin at night, in paint coordinates (along: 0 tail … 1
+   * nose; h: −1 keel … +1 crown). `cabin`: up to two window rows [along from, along to, h from, h to]; `pitch`: window
+   * spacing along; `cockpit`: along value where the windscreen starts.
+   */
+  glass?: ModelGlass;
   /** Light positions in the model frame, [forward, left, up] metres (left-side lights are mirrored). */
   lights?: { tip: [number, number, number]; tail: [number, number, number]; top: [number, number, number]; belly: [number, number, number]; land: [number, number, number] };
   source: 'generated' | 'licensed';
@@ -30,6 +36,12 @@ export interface ModelEntry {
   url?: string;
   /** Airline ICAO code when this is an airline-specific replica. */
   airline?: string;
+}
+
+export interface ModelGlass {
+  cabin: [number, number, number, number][];
+  pitch: number;
+  cockpit: number;
 }
 
 export interface ModelManifest {

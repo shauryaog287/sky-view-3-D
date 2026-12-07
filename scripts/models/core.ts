@@ -34,6 +34,12 @@ export class Builder {
   /** Parts keyed by `${group}|${material}`; each group becomes a named glTF node (e.g. "gear" can be hidden). */
   readonly parts = new Map<string, Part>();
   group = 'body';
+  /**
+   * Fuselage centre-line height and vertical radius (m). When set, every vertex gets a `_HGT` attribute: height over the
+   * centre line in vertical radii, so the app can draw level belly and cheatline edges (texture coordinates only give
+   * the angle around each section, which runs to a point at the nose).
+   */
+  axis?: [number, number];
 
   part(material: string): Part {
     const key = `${this.group}|${material}`;
@@ -388,8 +394,8 @@ function crc32(buf: Buffer): number {
 
 /**
  * Writes one mesh + node per builder group (child nodes of a root "aircraft" node). Every primitive carries POSITION,
- * NORMAL, TEXCOORD_0 and the custom `_LIVERY` attribute (1 = paint with the airline colour), so the runtime shader can
- * rely on it.
+ * NORMAL, TEXCOORD_0 and the custom `_LIVERY` (1 = paint with the airline colour) and `_HGT` attributes, so the runtime
+ * shader can rely on them.
  */
 export function toGlb(b: Builder, materials: Record<string, MaterialDef>, textures: Record<string, Buffer> = {}, meta: Record<string, unknown> = {}): Buffer {
   const bins: Buffer[] = [];
@@ -449,10 +455,13 @@ export function toGlb(b: Builder, materials: Record<string, MaterialDef>, textur
     const NORMAL = addAcc(Float32Array.from(part.normals), 'VEC3');
     const TEXCOORD_0 = addAcc(Float32Array.from(part.uvs), 'VEC2');
     const _LIVERY = addAcc(Float32Array.from(part.livery), 'SCALAR');
+    // 9 = no fuselage axis (light aircraft, helicopter): the shader then falls back to the texture angle.
+    const ax = b.axis;
+    const _HGT = addAcc(Float32Array.from({ length: count }, (_, i) => (ax ? Math.max(-3, Math.min(3, (pos[i * 3 + 1] - ax[0]) / ax[1])) : 9)), 'SCALAR');
     const iv = push(Buffer.from(idx.buffer), 34963);
     accessors.push({ bufferView: iv, componentType: count > 65535 ? 5125 : 5123, count: idx.length, type: 'SCALAR' });
     const prims = groups.get(group) ?? [];
-    prims.push({ attributes: { POSITION, NORMAL, TEXCOORD_0, _LIVERY }, indices: accessors.length - 1, material: matIndex.get(mat) });
+    prims.push({ attributes: { POSITION, NORMAL, TEXCOORD_0, _LIVERY, _HGT }, indices: accessors.length - 1, material: matIndex.get(mat) });
     groups.set(group, prims);
   }
   const names = [...groups.keys()];

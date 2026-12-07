@@ -8,6 +8,7 @@
 import { Builder, hex, type MaterialDef, type RGB, type Station, type V3 } from './core';
 import { inPoly, inRounded, paintLathe, profileAt, type Layer } from './paint';
 import type { Texture } from './core';
+import type { ModelGlass } from '../../shared/aircraftModels';
 
 export type NoseStyle = 'airbus' | 'a350' | 'a380' | 'a220' | 'b737' | 'b757' | 'b767' | 'b777' | 'b787' | 'b747' | 'ejet' | 'crj' | 'dc9' | 'atr' | 'q400' | 'bizjet' | 'prop';
 export type TipStyle = 'none' | 'fence' | 'sharklet' | 'blended' | 'split' | 'raked' | 'canted' | 'curved' | 'small';
@@ -127,9 +128,11 @@ export const MATERIALS: Record<string, MaterialDef> = {
 const C = {
   white: hex('#f3f4f6'),
   belly: hex('#d5d9de'),
-  window: hex('#1f2a36'),
-  glass: hex('#141b23'),
-  frame: hex('#e9ebee'),
+  // Glass is tinted blue (the app's shader finds it by that tint and gives it a glossy finish and the night glow);
+  // seals and window posts are a neutral dark grey so the panes read as separate panes.
+  window: hex('#1d3550'),
+  glass: hex('#1b3a58'),
+  frame: hex('#24272b'),
   seam: hex('#a9b0b8'),
   mask: hex('#15181c'),
   apu: hex('#3b3f45'),
@@ -153,7 +156,7 @@ interface NoseDef {
 
 const NOSES: Record<NoseStyle, NoseDef> = {
   airbus: { len: 2.6, tipY: -0.3, pt: 1.55, pb: 2.4, pw: 1.9, ws: { d0: 0.92, d1: 2.05, yb0: 0.21, yb1: 0.33, yt0: 0.5, yt1: 0.6, fs: 0.22, rs: 0.12, posts: [1.42, 1.76], sp: 0.55 } },
-  a350: { len: 2.6, tipY: -0.28, pt: 1.55, pb: 2.4, pw: 1.9, ws: { d0: 0.92, d1: 2.0, yb0: 0.20, yb1: 0.32, yt0: 0.5, yt1: 0.6, fs: 0.22, rs: 0.14, posts: [1.5], sp: 0.55, mask: 0.1 } },
+  a350: { len: 2.6, tipY: -0.28, pt: 1.55, pb: 2.4, pw: 1.9, ws: { d0: 0.92, d1: 2.0, yb0: 0.20, yb1: 0.32, yt0: 0.5, yt1: 0.6, fs: 0.22, rs: 0.14, posts: [1.5], sp: 0.55, mask: 0.05 } },
   a380: { len: 2.35, tipY: -0.36, pt: 1.75, pb: 2.5, pw: 2.0, ws: { d0: 0.76, d1: 1.76, yb0: 0.06, yb1: 0.09, yt0: 0.27, yt1: 0.33, fs: 0.16, rs: 0.1, posts: [1.2, 1.48], sp: 0.55 } },
   a220: { len: 2.7, tipY: -0.32, pt: 1.55, pb: 2.3, pw: 1.9, ws: { d0: 0.95, d1: 2.1, yb0: 0.20, yb1: 0.33, yt0: 0.52, yt1: 0.62, fs: 0.22, rs: 0.16, posts: [1.52], sp: 0.55 } },
   b737: { len: 2.8, tipY: -0.38, pt: 1.45, pb: 2.2, pw: 1.8, ws: { d0: 0.98, d1: 2.15, yb0: 0.16, yb1: 0.36, yt0: 0.5, yt1: 0.62, fs: 0.2, rs: 0.28, posts: [1.42, 1.8], sp: 0.52 } },
@@ -214,6 +217,8 @@ export interface Built {
   textures: Record<string, Texture>;
   /** Where the aircraft's lights are, in the app's model frame: [forward, left, up] metres from the origin. */
   lights?: ModelLights;
+  /** Window rows and windscreen in paint coordinates (lit cabin at night). */
+  glass?: ModelGlass;
   /** Overall dimensions for the manifest. */
   length: number;
   span: number;
@@ -262,9 +267,34 @@ export function buildAirliner(s: AirlinerSpec, texW = 2048, texH = 512): Built {
       if (dn > Ln + 0.5) stations.push(st(z1 - dn, Rv + humpAt(dn), -Rv, R));
     }
   }
-  for (const u of [1, 0.86, 0.72, 0.6, 0.49, 0.39, 0.3, 0.22, 0.155, 0.1, 0.06, 0.032, 0.014, 0.004, 0]) {
-    const top = Rv + humpAt(u * Ln);
-    stations.push(st(z1 - u * Ln, tipY + (top - tipY) * sup(u, nose.pt), tipY - (Rv + tipY) * sup(u, nose.pb), R * sup(u, nose.pw)));
+  // Nose crown line. A plain superellipse rises gently all the way, which put the windscreen on a nearly flat part of
+  // the nose: from the front it showed as thin slivers on top. Real noses have a radome up to the windscreen sill,
+  // then the windscreen rises steeply to the cockpit roof, so the front panes face forward.
+  const ws = nose.ws;
+  // Near the tip all three outlines (top, bottom, sides) use the same exponent, so the tip is a round dome. With
+  // different ones the bottom grew much faster than the top and left a dark V-shaped fold under the tip.
+  const tipSup = (u: number, p: number) => {
+    const t = Math.min(1, u / 0.3);
+    return sup(u, p + (2 - p) * (1 - t * t * (3 - 2 * t)));
+  };
+  const smoothTop = (d: number) => tipY + (Rv + humpAt(d) - tipY) * tipSup(d / Ln, nose.pt);
+  const crease = s.nose !== 'prop';
+  const dS = (ws.d0 + 0.04) * R; // windscreen sill on the centre line, m from the tip
+  const dT = (ws.posts[0] ?? (ws.d0 + ws.d1) / 2) * R; // top of the front panes (first post)
+  const hS = (ws.yb0 + 0.04) * Rv;
+  const hT = smoothTop(dT);
+  const noseTop = (d: number) => {
+    const o = smoothTop(d);
+    if (!crease || d >= dT) return o;
+    if (d <= dS) return Math.min(o, tipY + (hS - tipY) * tipSup(d / dS, 1.7));
+    const t = (d - dS) / (dT - dS);
+    return Math.min(o, hS + (hT - hS) * t * (1.25 - 0.25 * t));
+  };
+  const base = [1, 0.86, 0.72, 0.6, 0.49, 0.39, 0.3, 0.22, 0.155, 0.1, 0.06, 0.032, 0.014, 0.004, 0];
+  const extra = crease ? [0.7 * dS, 0.86 * dS, dS, dS + 0.25 * (dT - dS), dS + 0.5 * (dT - dS), dS + 0.75 * (dT - dS), dT, dT + 0.18 * R].map((d) => d / Ln) : [];
+  const us = [...base.filter((u) => u === 0 || u === 1 || extra.every((e) => Math.abs(e - u) > 0.03)), ...extra.filter((u) => u > 0 && u < 1)].sort((a, b) => b - a);
+  for (const u of us) {
+    stations.push(st(z1 - u * Ln, noseTop(u * Ln), tipY - (Rv + tipY) * tipSup(u, nose.pb), R * tipSup(u, nose.pw)));
   }
   const topAt = (z: number) => {
     const p = profileAt(stations, z);
@@ -288,7 +318,8 @@ export function buildAirliner(s: AirlinerSpec, texW = 2048, texH = 512): Built {
     layers.push(windowLayer({ ...s.windows, from: u.from, to: u.to }, z1, yc + u.y * Rv, s.doors.filter((d) => d.deck === 'upper'), s.windows.oval));
   }
   layers.push((p) => (p.z < z0 + 0.06 * R ? C.apu : undefined));
-  if (s.greyBelly !== false) layers.push((p) => (p.y - p.yc < -0.46 * p.r ? C.belly : undefined));
+  // Level waterline (height over the centre line, not over each section) so it does not run to a point at the nose.
+  if (s.greyBelly !== false) layers.push((p) => (p.y - yc < -0.46 * Rv ? C.belly : undefined));
   const textures: Record<string, Texture> = { fus: paintLathe(texW, texH, stations, z0, z1, layers, C.white) };
 
   // ── Wing ──
@@ -462,7 +493,20 @@ export function buildAirliner(s: AirlinerSpec, texW = 2048, texH = 512): Built {
     belly: [r2(zLEroot - w.root * 0.6), 0, r2(yc - Rv - 0.25)],
     land: [r2(zLEroot - w.root * 0.12), r2(R * 1.25), r2(wyAt(R * 1.25))],
   };
-  return { b, textures, length: L, span: w.span, height, lights };
+  // Window rows in the paint coordinates the app's shader sees: along = texture u (0 tail … 1 nose), h = sine of the
+  // angle around the local section (+1 crown), which on the constant section is the height over the centre line.
+  const r3 = (v: number) => Math.round(v * 1000) / 1000;
+  const row = (from: number, to: number, yAbs: number): [number, number, number, number] => {
+    const p = profileAt(stations, z1 - (from + to) / 2);
+    const hc = (yAbs - p.yc) / p.r;
+    const hh = (s.windows.h / 2 / p.r) * 1.6;
+    return [r3(1 - (to + s.windows.pitch * 0.6) / L), r3(1 - (from - s.windows.pitch * 0.6) / L), r3(hc - hh), r3(Math.min(1, hc + hh))];
+  };
+  const cabin = [row(s.windows.from, s.windows.to, winY)];
+  if (s.windows.upper) cabin.push(row(s.windows.upper.from, s.windows.upper.to, yc + s.windows.upper.y * Rv));
+  const glass: ModelGlass = { cabin, pitch: r3(s.windows.pitch / L), cockpit: r3(1 - (ws.d1 * R + 0.3) / L) };
+  b.axis = [yc, Rv];
+  return { b, textures, length: L, span: w.span, height, lights, glass };
 }
 
 // ── Texture layers ──────────────────────────────────────────────────────────
@@ -470,7 +514,8 @@ export function buildAirliner(s: AirlinerSpec, texW = 2048, texH = 512): Built {
 function windscreenLayer(nose: NoseDef, z1: number, yc: number, R: number, Rv: number): Layer {
   const w = nose.ws;
   const m = w.mask ?? 0;
-  const frameM = 0.045;
+  const frameM = 0.06;
+  const seal = 0.022;
   const wrapEnd = w.posts[0] ?? (w.d0 + w.d1) / 2;
   const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
   /** Inside the windscreen outline, grown by `g` (× R / × Rv) for the A350's black mask. */
@@ -482,7 +527,7 @@ function windscreenLayer(nose: NoseDef, z1: number, yc: number, R: number, Rv: n
     const rear = w.d1 - w.rs * clamp((yr - w.yb1) / (w.yt1 - w.yb1), 0, 1) + g * 0.6;
     if (d > rear) return false;
     // Front panes wrap over the nose to the centre post; behind the first post only the side windows remain.
-    const top = d <= wrapEnd ? crown - 0.012 : lerp(w.yt0, w.yt1, clamp((d - w.d0 - w.fs) / (w.d1 - w.rs - w.d0 - w.fs), 0, 1)) + g * 0.5;
+    const top = d <= wrapEnd ? Infinity : lerp(w.yt0, w.yt1, clamp((d - w.d0 - w.fs) / (w.d1 - w.rs - w.d0 - w.fs), 0, 1)) + g * 0.5;
     return yr <= top;
   };
   return (p) => {
@@ -491,7 +536,7 @@ function windscreenLayer(nose: NoseDef, z1: number, yc: number, R: number, Rv: n
     const yr = (p.y - yc) / Rv;
     const crown = (p.yc + p.r - yc) / Rv;
     const inGlass = inside(d, yr, crown, 0);
-    if (!inGlass) return m && inside(d, yr, crown, m) ? C.mask : undefined;
+    if (!inGlass) return m && inside(d, yr, crown, m) ? C.mask : inside(d, yr, crown, seal) ? C.frame : undefined;
     const frame = m ? C.mask : C.frame;
     if (Math.abs(p.x) < frameM * 0.8) return frame;
     for (const pd of w.posts) if (Math.abs(d - pd) * R < frameM) return frame;
@@ -516,12 +561,12 @@ function windowLayer(win: AirlinerSpec['windows'], z1: number, y: number, doors:
   const ex = oval ? 2 : 2.7;
   return (p) => {
     const dy = p.y - y;
-    if (Math.abs(dy) > hh || Math.abs(p.x) < p.hw * 0.4) return undefined;
+    if (Math.abs(dy) > hh + 0.025 || Math.abs(p.x) < p.hw * 0.4) return undefined;
     const dn = z1 - p.z;
     const k = Math.round((dn - win.from) / win.pitch);
     if (k < 0 || k >= n || skip.has(k)) return undefined;
     const dz = dn - (win.from + k * win.pitch);
-    return inRounded(dz, dy, hw, hh, ex) ? C.window : undefined;
+    return inRounded(dz, dy, hw, hh, ex) ? C.window : inRounded(dz, dy, hw + 0.025, hh + 0.025, ex) ? C.frame : undefined;
   };
 }
 

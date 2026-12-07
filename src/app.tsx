@@ -1,7 +1,7 @@
 import { GlobeView } from './ui/GlobeView';
 import { LayerBadge, Toasts, WebglErrorScreen } from './ui/StatusBanner';
 import { FeedBanner, FlightCount } from './ui/FeedBanner';
-import { InfoPanel } from './ui/InfoPanel';
+import { InfoPanel, WindowSeatFrame } from './ui/InfoPanel';
 import { SearchBox } from './ui/SearchBox';
 import { PinnedBar } from './ui/PinnedBar';
 import { SettingsSheet } from './ui/SettingsSheet';
@@ -30,6 +30,7 @@ export function App() {
         </button>
       </header>
       <FeedBanner />
+      <WindowSeatFrame />
       <InfoPanel />
       <PinnedBar />
       <ReplayBar />

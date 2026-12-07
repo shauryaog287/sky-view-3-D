@@ -1,4 +1,5 @@
 import {
+  BoundingSphere,
   Cartesian3,
   HeadingPitchRange,
   Math as CesiumMath,
@@ -33,6 +34,7 @@ const DEFAULT_FOV = CesiumMath.toRadians(60);
  *  orbit   – free orbit around the aircraft (user drags to rotate, pinches to zoom); world-aligned.
  *  chase   – behind and above, aligned with the (smoothed) track; pinch to change distance.
  *  cockpit – at the nose, looking along heading/pitch/roll.
+ *  window  – a window seat over the wing, looking out and back at the wing (the UI frames it in a cabin window).
  *  tower / runway – fixed ground camera that pans and zooms (FOV) to keep the aircraft framed.
  */
 export class CameraRig {
@@ -85,7 +87,7 @@ export class CameraRig {
     this.resetFov();
     const camera = this.viewer.camera;
     camera.lookAtTransform(Matrix4.IDENTITY);
-    if (mode === 'cockpit' || mode === 'tower' || mode === 'runway' || this.reduceMotion) {
+    if (mode === 'cockpit' || mode === 'window' || mode === 'tower' || mode === 'runway' || this.reduceMotion) {
       this.engaged = true;
       this.update(now);
       return;
@@ -121,15 +123,29 @@ export class CameraRig {
     this.follow(this.target, mode, now);
   }
 
-  stop() {
+  /**
+   * Back to the free camera. With `pullBack`, the camera then eases out to a view over the aircraft (looking down at it
+   * from a few kilometres, keeping the current heading), instead of being left hanging in the sky where the aircraft
+   * was a moment ago, with the free controls (which pivot on the ground) awkward to use from there.
+   */
+  stop(pullBack = false) {
+    const f = pullBack && this.target ? this.layer.frameOf(this.target) : undefined;
     this.pendingSince = undefined;
     this.mode = 'free';
     this.target = null;
     this.engaged = false;
     this.layer.models?.hidden.clear();
-    this.viewer.camera.lookAtTransform(Matrix4.IDENTITY);
+    const camera = this.viewer.camera;
+    camera.cancelFlight();
+    camera.lookAtTransform(Matrix4.IDENTITY);
     this.setControls('free');
     this.resetFov();
+    if (!f) return;
+    const range = clamp((f.pose.altFt ?? 0) * 0.3048 * 0.6 + 4000, 3500, 20_000);
+    camera.flyToBoundingSphere(new BoundingSphere(f.position, modelEntry(f.a.modelId).length / 2), {
+      offset: new HeadingPitchRange(camera.heading, CesiumMath.toRadians(-38), range),
+      duration: this.reduceMotion ? 0 : 1.6,
+    });
   }
 
   private setControls(mode: CameraMode) {
@@ -173,6 +189,9 @@ export class CameraRig {
         break;
       case 'cockpit':
         this.cockpit(f);
+        break;
+      case 'window':
+        this.windowSeat(f);
         break;
       case 'tower':
       case 'runway':
@@ -225,6 +244,36 @@ export class CameraRig {
         roll: CesiumMath.toRadians(f.pose.roll),
       },
     });
+  }
+
+  /**
+   * Window seat on the left side, just aft of the wing root: the eye sits at the window, just outside the skin (so the
+   * fuselage never blocks the view, whatever the model), looking out and back over the wing like a passenger photo.
+   */
+  private windowSeat(f: FrameAircraft) {
+    const camera = this.viewer.camera;
+    const e = modelEntry(f.a.modelId);
+    const l = e.lights;
+    // Fuselage centre height and radius from the beacon positions (top and belly, 0.25 m off the skin).
+    const yc = l ? (l.top[2] + l.belly[2]) / 2 : e.height * 0.32;
+    const rv = l ? Math.max(0.6, (l.top[2] - l.belly[2]) / 2 - 0.25) : e.length * 0.05;
+    const wingRoot = l ? l.land[0] : 0;
+    aircraftModelMatrix(f.position, f.pose.heading, f.pose.pitch, f.pose.roll, scratchMat);
+    const eye = Matrix4.multiplyByPoint(scratchMat, new Cartesian3(wingRoot + rv * 0.4, rv * 0.98 + 0.25, yc + rv * 0.3), scratchV);
+    camera.lookAtTransform(Matrix4.IDENTITY);
+    camera.setView({
+      destination: eye,
+      orientation: {
+        heading: CesiumMath.toRadians(norm360(f.pose.heading - 108)),
+        pitch: CesiumMath.toRadians(-6 + f.pose.roll * 0.3),
+        roll: CesiumMath.toRadians(f.pose.roll * 0.6),
+      },
+    });
+    const fr = camera.frustum;
+    if (fr instanceof PerspectiveFrustum) {
+      fr.fov = CesiumMath.toRadians(70);
+      fr.near = 0.3;
+    }
   }
 
   private ground(f: FrameAircraft) {

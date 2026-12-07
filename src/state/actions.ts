@@ -13,6 +13,7 @@ export const CAMERA_FEATURE = {
   orbit: 'follow_cam',
   chase: 'follow_cam',
   cockpit: 'cockpit_cam',
+  window: 'follow_cam',
   tower: 'tower_cam',
   runway: 'tower_cam',
 } as const;
@@ -57,10 +58,11 @@ export function follow(hex: string, mode: Exclude<CameraMode, 'free'>) {
   scene.cameras.follow(hex, mode, nowMs());
 }
 
+/** Stop following; the camera eases out to a view over the flight (it stays selected). */
 export function stopFollow() {
   followHex.value = null;
   cameraMode.value = 'free';
-  getScene()?.cameras.stop();
+  getScene()?.cameras.stop(true);
 }
 
 export function togglePin(hex: string) {
