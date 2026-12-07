@@ -54,6 +54,8 @@ export class CameraRig {
   private reduceMotion = false;
   /** Set while waiting for a just-added aircraft to get its first rendered frame. */
   private pendingSince?: number;
+  /** Bumped for every camera flight we start or cancel, so a stale flight's cancel callback does nothing. */
+  private flightSeq = 0;
 
   constructor(
     private readonly viewer: Viewer,
@@ -100,6 +102,7 @@ export class CameraRig {
     const pitch = CesiumMath.toRadians(mode === 'chase' ? -10 : -22);
     const range = mode === 'chase' ? this.chaseRange : Math.max(150, size.length * 5);
     const dest = offsetFrom(target, heading, pitch, range);
+    const seq = ++this.flightSeq;
     camera.flyTo({
       destination: dest,
       orientation: { heading, pitch, roll: 0 },
@@ -114,7 +117,11 @@ export class CameraRig {
           }
         }
       },
-      cancel: () => this.stop(),
+      // The user grabbed the camera mid-flight. (Not when we cancel it ourselves: stop() and the next follow() bump
+      // flightSeq first, and calling stop() from here would recurse through cancelFlight.)
+      cancel: () => {
+        if (seq === this.flightSeq) this.stop();
+      },
     });
   }
 
@@ -136,6 +143,7 @@ export class CameraRig {
     this.engaged = false;
     this.layer.models?.hidden.clear();
     const camera = this.viewer.camera;
+    this.flightSeq++;
     camera.cancelFlight();
     camera.lookAtTransform(Matrix4.IDENTITY);
     this.setControls('free');

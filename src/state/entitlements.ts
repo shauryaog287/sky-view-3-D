@@ -37,6 +37,17 @@ export interface FeatureHandle {
   run: (action: () => void) => void;
 }
 
+/** Run `action` if the feature is allowed, otherwise open the upsell sheet. Records usage for analytics. */
+export function runFeature(id: FeatureId, action: () => void) {
+  if (canUseFeature(id)) {
+    featureUsage.track(id, 'use');
+    action();
+  } else {
+    featureUsage.track(id, 'locked');
+    upsellFor.value = id;
+  }
+}
+
 /** Preact-friendly accessor (reads signals, so components re-render when entitlements change). */
 export function useFeature(id: FeatureId): FeatureHandle {
   const allowed = canUseFeature(id);
@@ -44,15 +55,7 @@ export function useFeature(id: FeatureId): FeatureHandle {
     allowed,
     tier: tierOf(id, tierOverrides.value),
     label: FEATURES[id].label,
-    run: (action) => {
-      if (canUseFeature(id)) {
-        featureUsage.track(id, 'use');
-        action();
-      } else {
-        featureUsage.track(id, 'locked');
-        upsellFor.value = id;
-      }
-    },
+    run: (action) => runFeature(id, action),
   };
 }
 

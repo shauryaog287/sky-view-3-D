@@ -130,7 +130,7 @@ test('freemium mode: locked feature → upsell → sign in → test checkout →
   await page.press('#flight-search', 'Enter');
   await expect(page.getByTestId('info-panel')).toBeVisible();
   // Free features still work; Pro ones show a lock and open the upsell sheet instead of a broken screen.
-  await expect(page.getByTestId('btn-replay')).toContainText('🔒');
+  await expect(page.getByTestId('btn-replay')).toContainText('PRO');
   await page.getByTestId('btn-replay').click();
   await expect(page.getByTestId('upsell')).toBeVisible();
   await page.getByTestId('upsell-signin').click();
@@ -146,7 +146,7 @@ test('freemium mode: locked feature → upsell → sign in → test checkout →
   await expect(page.getByTestId('plan')).toHaveText('Pro Monthly');
   await expect(page.getByTestId('renew-date')).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.getByTestId('btn-replay')).not.toContainText('🔒');
+  await expect(page.getByTestId('btn-replay')).not.toContainText('PRO');
   await page.getByTestId('btn-replay').click();
   await expect(page.getByTestId('replay-bar')).toBeVisible();
   expect(errors).toEqual([]);
