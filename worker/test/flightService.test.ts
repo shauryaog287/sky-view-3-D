@@ -201,6 +201,79 @@ describe('FlightService', () => {
     expect(p.calls).toHaveLength(2);
   });
 
+  it('keeps registration and type when a refresh comes only from a provider that lacks them', async () => {
+    let lolUp = true;
+    const lol = new FakeProvider('adsblol', () => {
+      if (!lolUp) throw new ProviderError('rate limited', 429, 60_000);
+      return [ac('801234', { posTs: 1_000_000, reg: 'VT-ABC', type: 'A20N', category: 'A3', callsign: 'IGO1' })];
+    });
+    const sky = new FakeProvider('opensky', () => [ac('801234', { posTs: 1_004_000, callsign: 'IGO1', source: 'opensky' })]);
+    const { svc, clock } = setup([lol, sky]);
+    await svc.region(DEL_VIEW);
+    lolUp = false;
+    clock.t += 4000;
+    await svc.region(DEL_VIEW); // adsb.lol fails; only OpenSky answers
+    clock.t += 61_000;
+    const r = await svc.region(DEL_VIEW);
+    expect(r.aircraft).toHaveLength(1);
+    expect(r.aircraft[0]).toMatchObject({ hex: '801234', reg: 'VT-ABC', type: 'A20N', category: 'A3', source: 'opensky' });
+  });
+
+  it('looks up missing airframes in the background, once each, without overriding the feeds', async () => {
+    const sky = new FakeProvider('opensky', () => [
+      ac('801793', { posTs: 1_000_000, callsign: 'IGO869', source: 'opensky' }),
+      ac('8004d6', { posTs: 1_000_000, callsign: 'AIC1', type: 'A321', source: 'opensky' }),
+      ac('~2a0001', { posTs: 1_000_000, source: 'opensky' }),
+    ]);
+    const asked: string[] = [];
+    const airframeLookup = async (hex: string) => {
+      asked.push(hex);
+      return hex === '801793' ? { type: 'A20N', reg: 'VT-IBX' } : { type: 'B788', reg: 'VT-ZZZ' };
+    };
+    const { svc, clock } = setup([sky], { airframeLookup });
+    const first = await svc.region(DEL_VIEW);
+    expect(first.aircraft.find((a) => a.hex === '801793')?.type).toBeUndefined();
+    await new Promise((r) => setTimeout(r, 20)); // let the background lookup run
+    clock.t += 4000;
+    const r = await svc.region(DEL_VIEW);
+    // Filled from the lookup; the typed one and the non-ICAO address were never asked about.
+    expect(r.aircraft.find((a) => a.hex === '801793')).toMatchObject({ type: 'A20N', reg: 'VT-IBX' });
+    expect(r.aircraft.find((a) => a.hex === '8004d6')?.type).toBe('A321');
+    expect(asked).toEqual(['801793']);
+    clock.t += 4000;
+    await svc.region(DEL_VIEW);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(asked).toEqual(['801793']);
+  });
+
+  it('retries a failed airframe lookup later rather than giving up for the day', async () => {
+    const time = { t: 1_000_000 };
+    const sky = new FakeProvider('opensky', () => [ac('801793', { posTs: time.t, callsign: 'IGO869', source: 'opensky' })]);
+    let up = false;
+    let calls = 0;
+    const airframeLookup = async () => {
+      calls++;
+      if (!up) throw new Error('adsbdb HTTP 503');
+      return { type: 'A20N' };
+    };
+    const { svc, clock } = setup([sky], { airframeLookup });
+    Object.defineProperty(time, 't', { get: () => clock.t });
+    await svc.region(DEL_VIEW);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(calls).toBe(1);
+    up = true;
+    clock.t += 60_000;
+    await svc.region(DEL_VIEW);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(calls).toBe(1); // too soon
+    clock.t += 10 * 60_000;
+    await svc.region(DEL_VIEW);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(calls).toBe(2);
+    clock.t += 4000;
+    expect((await svc.region(DEL_VIEW)).aircraft[0]?.type).toBe('A20N');
+  });
+
   it('flags zoomed-out views as truncated', async () => {
     const p = new FakeProvider('adsblol', () => []);
     const { svc } = setup([p]);

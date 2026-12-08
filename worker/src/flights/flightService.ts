@@ -19,7 +19,33 @@ export interface FlightServiceOptions {
   recorder?: TrackRecorder;
   sleep?: (ms: number) => Promise<void>;
   log?: (msg: string) => void;
+  /**
+   * Type and registration for airframes the feeds leave them out of (OpenSky never sends them; without a type every
+   * aircraft is drawn as a generic airliner). Called in the background, one airframe at a time; values from the feeds
+   * always win over what it returns. Null = unknown airframe; throws when the source is unavailable.
+   */
+  airframeLookup?: (hex: string) => Promise<{ type?: string; reg?: string } | null>;
 }
+
+interface Airframe {
+  reg?: string;
+  type?: string;
+  category?: string;
+  seen: number;
+}
+
+const AIRFRAME_MEMORY = 30_000;
+const AIRFRAME_MAX_AGE_MS = 12 * 3600_000;
+/** Background airframe lookups run one at a time this far apart (≈ 40 a minute; adsbdb blocks at 512). */
+const LOOKUP_INTERVAL_MS = 1500;
+/** An airframe is looked up at most once a day (unknown ones stay unknown for a while). */
+const LOOKUP_RETRY_MS = 24 * 3600_000;
+/** After a failure (source down or rate-limited): pause, and retry that airframe after this long. */
+const LOOKUP_ERROR_PAUSE_MS = 30_000;
+const LOOKUP_ERROR_RETRY_MS = 10 * 60_000;
+const LOOKUP_QUEUE_MAX = 400;
+/** A lookup answered faster than this came from the cache, not the network. */
+const LOOKUP_CACHE_HIT_MS = 25;
 
 interface BucketEntry {
   bucket: Bucket;
@@ -138,6 +164,16 @@ class ProviderRuntime {
 export class FlightService {
   private readonly runtimes: ProviderRuntime[];
   private readonly cache = new Map<string, BucketEntry>();
+  /**
+   * Registration, type and category per airframe, from whichever provider last reported them. OpenSky sends none
+   * of these, so without this memory every OpenSky-only refresh would strip them (generic 3D models, no type).
+   */
+  private readonly airframes = new Map<string, Airframe>();
+  /** Airframes waiting for a background lookup, oldest first. */
+  private readonly lookupQueue = new Set<string>();
+  /** When each airframe was last looked up. */
+  private readonly lookupTried = new Map<string, number>();
+  private lookupRunning = false;
   private readonly now: () => number;
   private readonly ttl: number;
   private readonly maxAge: number;
@@ -188,11 +224,13 @@ export class FlightService {
       minLon: view.minLon - margin,
       maxLon: view.maxLon + margin,
     };
-    const merged = dropStale(
-      mergeAircraft(...entries.map((e) => e.aircraft)),
-      now,
-      maxAge,
-    ).filter((a) => plan.truncated || inBBox(padded, a.lat, a.lon));
+    const merged = this.completeAirframes(
+      dropStale(
+        mergeAircraft(...entries.map((e) => e.aircraft)),
+        now,
+        maxAge,
+      ).filter((a) => plan.truncated || inBBox(padded, a.lat, a.lon)),
+    );
     const stale = entries.some((e) => now - e.fetchedAt > this.ttl * 4);
     const providers = this.providerStatus();
     const allDown = providers.length > 0 && providers.every((p) => !p.ok && p.blockedUntil);
@@ -292,7 +330,7 @@ export class FlightService {
           try {
             const res = await fallback.adapter.fetch(q);
             fallback.succeed();
-            return res;
+            return this.withAirframes(res);
           } catch (err) {
             fallback.fail(err);
           }
@@ -300,7 +338,88 @@ export class FlightService {
       }
       return undefined;
     }
-    return mergeAircraft(...lists);
+    return this.withAirframes(mergeAircraft(...lists));
+  }
+
+  /** Remember what each report says about its airframe, and fill in what a report leaves out. */
+  private withAirframes(list: AircraftState[]): AircraftState[] {
+    const now = this.now();
+    const out = list.map((a) => {
+      const known = this.airframes.get(a.hex);
+      if (a.reg || a.type || a.category) {
+        this.airframes.set(a.hex, { reg: a.reg ?? known?.reg, type: a.type ?? known?.type, category: a.category ?? known?.category, seen: now });
+      }
+      if (!known || (a.reg && a.type && a.category)) return a;
+      const filled = { ...a };
+      if (!filled.reg && known.reg) filled.reg = known.reg;
+      if (!filled.type && known.type) filled.type = known.type;
+      if (!filled.category && known.category) filled.category = known.category;
+      return filled;
+    });
+    if (this.airframes.size > AIRFRAME_MEMORY) {
+      // Forget airframes not reported for half a day, then the oldest entries, keeping memory bounded.
+      for (const [hex, f] of this.airframes) if (now - f.seen > AIRFRAME_MAX_AGE_MS) this.airframes.delete(hex);
+      for (const hex of this.airframes.keys()) {
+        if (this.airframes.size <= AIRFRAME_MEMORY * 0.8) break;
+        this.airframes.delete(hex);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Fill in airframe fields learned since a bucket was fetched (feeds or background lookups) and queue lookups for
+   * aircraft still without a type.
+   */
+  private completeAirframes(list: AircraftState[]): AircraftState[] {
+    const out = list.map((a) => {
+      const known = this.airframes.get(a.hex);
+      if (!known || ((a.reg || !known.reg) && (a.type || !known.type) && (a.category || !known.category))) return a;
+      return { ...a, reg: a.reg ?? known.reg, type: a.type ?? known.type, category: a.category ?? known.category };
+    });
+    if (!this.opts.airframeLookup) return out;
+    const now = this.now();
+    for (const a of out) {
+      if (a.type || this.lookupQueue.size >= LOOKUP_QUEUE_MAX || !/^[0-9a-f]{6}$/.test(a.hex) || this.lookupQueue.has(a.hex)) continue;
+      const tried = this.lookupTried.get(a.hex);
+      if (tried === undefined || now - tried >= LOOKUP_RETRY_MS) this.lookupQueue.add(a.hex);
+    }
+    if (this.lookupQueue.size) void this.drainLookups();
+    return out;
+  }
+
+  /** Work through the lookup queue in the background, gently. New entries added meanwhile are picked up. */
+  private async drainLookups(): Promise<void> {
+    const lookup = this.opts.airframeLookup;
+    if (this.lookupRunning || !lookup) return;
+    this.lookupRunning = true;
+    try {
+      for (const hex of this.lookupQueue) {
+        this.lookupQueue.delete(hex);
+        this.lookupTried.set(hex, this.now());
+        const started = Date.now();
+        try {
+          const f = await lookup(hex);
+          if (f && (f.type || f.reg)) {
+            const known = this.airframes.get(hex);
+            // What the feeds reported wins; the lookup only fills gaps.
+            this.airframes.set(hex, { reg: known?.reg ?? f.reg, type: known?.type ?? f.type, category: known?.category, seen: this.now() });
+          }
+        } catch (e) {
+          this.opts.log?.(`airframe lookup ${hex} failed: ${(e as Error)?.message ?? e}`);
+          this.lookupTried.set(hex, this.now() - LOOKUP_RETRY_MS + LOOKUP_ERROR_RETRY_MS);
+          await this.sleep(LOOKUP_ERROR_PAUSE_MS);
+        }
+        // Answers from the cache (a restarted hub relearning airframes) cost the source nothing: no need to pause.
+        if (Date.now() - started > LOOKUP_CACHE_HIT_MS) await this.sleep(LOOKUP_INTERVAL_MS);
+      }
+    } finally {
+      this.lookupRunning = false;
+    }
+    if (this.lookupTried.size > AIRFRAME_MEMORY) {
+      const cutoff = this.now() - LOOKUP_RETRY_MS;
+      for (const [hex, t] of this.lookupTried) if (t < cutoff) this.lookupTried.delete(hex);
+    }
   }
 
   /** Search by flight number / callsign / registration / hex: cached buckets first, then upstream. */
@@ -350,6 +469,11 @@ export class FlightService {
   prune(idleMs = 5 * 60_000) {
     const now = this.now();
     for (const [id, e] of this.cache) if (now - e.lastRequested > idleMs && !e.inflight) this.cache.delete(id);
+  }
+
+  /** Airframes remembered (type / registration) and waiting for a lookup: for /api/status. */
+  get airframeStats() {
+    return { known: this.airframes.size, queued: this.lookupQueue.size };
   }
 
   get cachedBuckets(): number {

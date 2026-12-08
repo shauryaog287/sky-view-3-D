@@ -48,8 +48,9 @@ const SCRATCH_COLOR = new Color();
 /** Map views: icons stay legible from orbit to the ramp and draw over terrain. */
 const SCALE_MAP = new NearFarScalar(2.0e3, 1.15, 6.0e6, 0.45);
 /**
- * Seen from a seat (cockpit, cabin window): other traffic is a small speck that the airframe and the ground can hide,
- * shrinking with distance and gone past ~120 km, as aircraft are to the eye. Nearby ones are 3D models anyway.
+ * Seen from inside the 3D world (cockpit, cabin window, chase, orbit, tower, runway): other traffic is a small speck
+ * that terrain and airframes can hide, shrinking with distance and gone past ~120 km, as aircraft are to the eye.
+ * Nearby ones are 3D models anyway. The map's top-down plane icons only make sense looking down at the map.
  */
 const SCALE_SEAT = new NearFarScalar(1.5e3, 0.5, 4.0e4, 0.11);
 const FADE_SEAT = new NearFarScalar(2.5e4, 1.0, 1.2e5, 0.0);
@@ -69,9 +70,11 @@ export class AircraftLayer {
   heightFn: HeightFn = (_a, p) => (p.altFt === null ? 0 : p.altFt * FT_TO_M);
   models?: ModelPool;
   labelsForNearby = true;
-  /** True in the seat views (cockpit, cabin window): traffic drawn as the eye sees it, without map labels. */
+  /** True in the seat views (cockpit, cabin window): no map labels on other traffic. */
   immersive = false;
-  private appliedImmersive = false;
+  /** True in every camera that flies with an aircraft or stands on the ground: traffic drawn as specks. */
+  specks = false;
+  private appliedSpecks = false;
 
   constructor(
     private readonly viewer: Viewer,
@@ -117,7 +120,7 @@ export class AircraftLayer {
   }
 
   private styleBillboard(bb: Billboard) {
-    const seat = this.immersive;
+    const seat = this.specks;
     bb.scaleByDistance = seat ? SCALE_SEAT : SCALE_MAP;
     // undefined turns the fade off (allowed at runtime; the typings only list the scalar).
     bb.translucencyByDistance = (seat ? FADE_SEAT : undefined) as NearFarScalar;
@@ -125,8 +128,8 @@ export class AircraftLayer {
   }
 
   update(now: number) {
-    if (this.appliedImmersive !== this.immersive) {
-      this.appliedImmersive = this.immersive;
+    if (this.appliedSpecks !== this.specks) {
+      this.appliedSpecks = this.specks;
       for (const v of this.visuals.values()) this.styleBillboard(v.bb);
     }
     this.sync();

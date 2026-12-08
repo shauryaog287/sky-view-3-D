@@ -8,29 +8,34 @@ export interface AirlineCode {
   icao: string;
   name: string;
   color?: string;
+  /**
+   * The airline's main aircraft type (ICAO designator): drawn when a flight's own type is unknown, which is a far
+   * better guess than a generic airliner. Only for airlines whose fleet is mostly one family.
+   */
+  fleet?: string;
 }
 
 export const AIRLINES: AirlineCode[] = [
   // India
-  { iata: '6E', icao: 'IGO', name: 'IndiGo', color: '#1d3b8f' },
+  { iata: '6E', icao: 'IGO', name: 'IndiGo', color: '#1d3b8f', fleet: 'A20N' },
   { iata: 'AI', icao: 'AIC', name: 'Air India', color: '#c8102e' },
-  { iata: 'IX', icao: 'AXB', name: 'Air India Express', color: '#e4572e' },
+  { iata: 'IX', icao: 'AXB', name: 'Air India Express', color: '#e4572e', fleet: 'B38M' },
   { iata: 'UK', icao: 'VTI', name: 'Vistara', color: '#5f2167' },
-  { iata: 'SG', icao: 'SEJ', name: 'SpiceJet', color: '#d52b1e' },
-  { iata: 'QP', icao: 'AKJ', name: 'Akasa Air', color: '#f15a22' },
-  { iata: 'I5', icao: 'IAD', name: 'AIX Connect', color: '#e4572e' },
-  { iata: '9I', icao: 'LLR', name: 'Alliance Air', color: '#c8102e' },
-  { iata: 'S5', icao: 'SDG', name: 'Star Air', color: '#1b365d' },
+  { iata: 'SG', icao: 'SEJ', name: 'SpiceJet', color: '#d52b1e', fleet: 'B738' },
+  { iata: 'QP', icao: 'AKJ', name: 'Akasa Air', color: '#f15a22', fleet: 'B38M' },
+  { iata: 'I5', icao: 'IAD', name: 'AIX Connect', color: '#e4572e', fleet: 'A20N' },
+  { iata: '9I', icao: 'LLR', name: 'Alliance Air', color: '#c8102e', fleet: 'AT76' },
+  { iata: 'S5', icao: 'SDG', name: 'Star Air', color: '#1b365d', fleet: 'E145' },
   { iata: 'G8', icao: 'GOW', name: 'Go First', color: '#0a5aa8' },
   { iata: '2T', icao: 'TRJ', name: 'TruJet' },
-  { iata: 'OG', icao: 'FBL', name: 'Fly91' },
-  { iata: 'S9', icao: 'FLB', name: 'flybig' },
+  { iata: 'OG', icao: 'FBL', name: 'Fly91', fleet: 'AT76' },
+  { iata: 'S9', icao: 'FLB', name: 'flybig', fleet: 'AT76' },
   // Gulf & Middle East
-  { iata: 'EK', icao: 'UAE', name: 'Emirates', color: '#d71921' },
+  { iata: 'EK', icao: 'UAE', name: 'Emirates', color: '#d71921', fleet: 'B77W' },
   { iata: 'QR', icao: 'QTR', name: 'Qatar Airways', color: '#5c0632' },
   { iata: 'EY', icao: 'ETD', name: 'Etihad Airways', color: '#bd8b13' },
-  { iata: 'FZ', icao: 'FDB', name: 'flydubai', color: '#0d3c79' },
-  { iata: 'G9', icao: 'ABY', name: 'Air Arabia', color: '#d6001c' },
+  { iata: 'FZ', icao: 'FDB', name: 'flydubai', color: '#0d3c79', fleet: 'B38M' },
+  { iata: 'G9', icao: 'ABY', name: 'Air Arabia', color: '#d6001c', fleet: 'A320' },
   { iata: 'WY', icao: 'OMA', name: 'Oman Air', color: '#8a6d3b' },
   { iata: 'GF', icao: 'GFA', name: 'Gulf Air', color: '#a6894b' },
   { iata: 'SV', icao: 'SVA', name: 'Saudia', color: '#006c35' },
@@ -133,6 +138,17 @@ export function airlineFromCallsign(callsign: string | undefined): AirlineCode |
   if (!callsign) return undefined;
   const m = /^([A-Z]{3})\d/.exec(callsign.toUpperCase());
   return m ? BY_ICAO.get(m[1]) : undefined;
+}
+
+/**
+ * Aircraft type to draw for a flight whose type is not reported: the airline's main type. IndiGo flies its ATR 72s
+ * under flight numbers 7000–7999. A guess for the 3D model only, never shown as the flight's type.
+ */
+export function fleetTypeFromCallsign(callsign: string | undefined): string | undefined {
+  if (!callsign) return undefined;
+  const cs = callsign.toUpperCase();
+  if (/^IGO7\d{3}$/.test(cs)) return 'AT76';
+  return airlineFromCallsign(cs)?.fleet;
 }
 
 /** "IGO2134" → "6E 2134" when the airline is known. */

@@ -115,7 +115,9 @@ select {
   display: flex;
   align-items: center;
   gap: 8px;
-  z-index: 20;
+  /* Above the flight panel (30), view dock and replay bar so the search
+     results drop down over them; below toasts and the settings sheet. */
+  z-index: 36;
   pointer-events: none;
 }
 .topbar > * {
@@ -443,6 +445,11 @@ select {
   .info-panel.compact {
     width: 340px;
   }
+  /* With the flight panel open, centre status banners in the space beside it instead of half under it. */
+  .app:has(.info-panel) .banner {
+    left: calc(50% + 185px);
+    max-width: min(calc(100vw - 400px), 520px);
+  }
 }
 .fp-head {
   display: flex;
@@ -644,6 +651,10 @@ select {
 .route-suspect {
   justify-content: flex-start;
   color: var(--amber);
+}
+.route-note {
+  justify-content: flex-start;
+  color: var(--text-dim);
 }
 .route-mini {
   margin: 8px 0 0;

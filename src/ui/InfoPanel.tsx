@@ -272,6 +272,11 @@ function Route({ info, loading, route }: { info?: FlightInfo; loading: boolean; 
           Unverified: this aircraft isn't on this route
         </div>
       )}
+      {info?.routeReversed && !route.suspect && (
+        <div class="route-meta route-note" title="The published schedule lists this flight the other way round; shown the way it is actually flying">
+          Direction from live track
+        </div>
+      )}
       {route.togoKm !== undefined && (
         <div class="route-meta">
           <span>

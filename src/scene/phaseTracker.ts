@@ -119,7 +119,14 @@ export class PhaseTracker {
     // is lined up with, else the largest airport nearby (see referenceAirport).
     const info = flightInfo.value[a.hex];
     const route = typeof info === 'object' ? { origin: info.origin?.icao ?? info.origin?.iata, destination: info.destination?.icao ?? info.destination?.iata } : undefined;
-    const pick = referenceAirport(this.airports!, pose, r.phase, r.runway, route);
+    // A fast roll on a runway at the flight's own destination is a landing rollout, not a takeoff. The phase detector
+    // can only tell them apart from history, which an aircraft first seen on the runway (page load, coverage gap) lacks.
+    const rollAt = r.runway?.airport;
+    if (r.phase === 'takeoff_roll' && route?.destination && route.origin !== route.destination && rollAt && (rollAt.ident === route.destination || rollAt.iata === route.destination)) {
+      r.phase = 'landing';
+      r.memory.phase = 'landing';
+    }
+    const pick = referenceAirport(this.airports!, pose, r.phase, r.runway, route, r.aglFt);
     const ref = pick.airport ?? prev?.ref;
     const targetOffsetM = ref ? this.ground.offsetM(ref) : (prev?.targetOffsetM ?? 0);
     const t: TrackedPhase = {
@@ -147,7 +154,7 @@ export class PhaseTracker {
   private assignRunway(hex: string, t: TrackedPhase, m: TrackedPhase['runway'], prev: TrackedPhase | undefined, pos: { lat: number; lon: number }, now: number): RunwayAssignment | undefined {
     const fromMatch = (kind: 'arr' | 'dep'): RunwayAssignment | undefined =>
       m && { airport: m.airport, runway: m.runway, end: m.end, far: m.far, kind, source: 'aligned' };
-    const established = !!m && isEstablished(m) && m.alongM > -20_000;
+    const established = !!m && isEstablished(m, t.aglFt) && m.alongM > -20_000;
     if ((t.phase === 'approach' || t.phase === 'landing') && established) {
       if (t.phase === 'landing' || m!.alongM > -10_000) this.usage.record(m!.airport, hex, m!.end, 'arr', now);
       return fromMatch('arr');

@@ -107,8 +107,26 @@ export class RunwayUsage {
 }
 
 /** Lined up with a runway on final, or rolling on it: the runway is then certain. */
-export function isEstablished(m: RunwayMatch): boolean {
-  return m.onRunway || (m.headingDiff < 15 && Math.abs(m.crossM) < 600 && m.alongM > -20_000);
+/** Height of a 3° glide path per metre from the threshold, ft. */
+const GLIDE_FT_PER_M = Math.tan((3 * Math.PI) / 180) * 3.28084;
+/** ≈ 18 % climb gradient, steeper than any airliner's initial climb, ft per metre. */
+const CLIMB_FT_PER_M = 0.6;
+
+/**
+ * Lined up with this runway: on it, or on its extended centreline within 20 km. When the height above the field is
+ * known it has to fit too: near a 3° glide path before the threshold, or a climb-out over and past the runway.
+ * Without that, an airliner crossing a city airfield's centreline on its way to the main airport (Safdarjung under
+ * the Delhi arrivals) would count as landing there. Margins allow for uncorrected pressure altitude.
+ */
+export function isEstablished(m: RunwayMatch, aglFt?: number): boolean {
+  const aligned = m.onRunway || (m.headingDiff < 15 && Math.abs(m.crossM) < 600 && m.alongM > -20_000);
+  if (!aligned || aglFt === undefined) return aligned;
+  if (m.alongM < 0) {
+    const glide = -m.alongM * GLIDE_FT_PER_M;
+    return aglFt < glide + Math.min(1500, Math.max(500, glide * 0.5));
+  }
+  const past = Math.max(0, m.alongM - m.runway.lengthFt * 0.3048);
+  return past < 15_000 && aglFt < 1200 + past * CLIMB_FT_PER_M;
 }
 
 const SIZE_RANK: Record<Airport['kind'], number> = { L: 0, M: 1, S: 2 };
@@ -119,7 +137,8 @@ const SIZE_RANK: Record<Airport['kind'], number> = { L: 0, M: 1, S: 2 };
  *     another airport is then ignored: crossing a city airfield's centreline on the way in is not landing there.
  *  2. The airport it is lined up with or rolling on.
  *  3. On the ground: the airport it is standing at (within 3 km).
- *  4. The largest airport within 40 km, nearest first among equals; airports without runways are skipped.
+ *  4. The largest airport nearby (large ones within 60 km, others within 40 km), nearest first among equals;
+ *     airports without runways are skipped.
  *  5. Whatever runway it is loosely aligned with.
  */
 export function referenceAirport(
@@ -128,6 +147,8 @@ export function referenceAirport(
   phase: FlightPhase,
   match: RunwayMatch | undefined,
   route?: { origin?: string; destination?: string },
+  /** Height above the matched runway's field, ft (undefined on the ground or when unknown). */
+  aglFt?: number,
 ): { airport?: Airport; match?: RunwayMatch } {
   const arriving = phase === 'descent' || phase === 'approach' || phase === 'landing';
   const departing = phase === 'takeoff_roll' || phase === 'climb';
@@ -139,8 +160,9 @@ export function referenceAirport(
     .filter((x) => x.d < 60_000)
     .sort((x, y) => x.d - y.d)[0]?.a;
   if (onRoute) return { airport: onRoute, match: match?.airport.ident === onRoute.ident ? match : undefined };
-  if (match && isEstablished(match)) return { airport: match.airport, match };
-  const near = index.within(pos.lat, pos.lon, 40_000).filter((x) => x.airport.runways.length > 0);
+  if (match && isEstablished(match, aglFt)) return { airport: match.airport, match };
+  // Large airports count from 60 km (a descent into them starts that far out), others from 40 km.
+  const near = index.within(pos.lat, pos.lon, 60_000).filter((x) => x.airport.runways.length > 0 && (x.airport.kind === 'L' || x.distM < 40_000));
   const here = phase === 'ground' || phase === 'takeoff_roll' ? near.find((x) => x.distM < 3_000) : undefined;
   if (here) return { airport: here.airport, match: match?.airport.ident === here.airport.ident ? match : undefined };
   const big = near.sort((x, y) => SIZE_RANK[x.airport.kind] - SIZE_RANK[y.airport.kind] || x.distM - y.distM)[0]?.airport;

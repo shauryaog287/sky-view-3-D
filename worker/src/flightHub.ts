@@ -6,6 +6,7 @@ import { TrackRecorder } from './flights/trackRecorder';
 import { D1TrackSink, readTrack } from './flights/d1TrackSink';
 import { createProviders } from './providers';
 import { errorResponse, json, parseBBoxParam, HttpError } from './lib/http';
+import { lookupAirframe } from './routes/info';
 
 /**
  * Singleton Durable Object that owns every upstream flight-data call.
@@ -30,6 +31,8 @@ export class FlightHub extends DurableObject<Env> {
       cacheTtlMs: intVar(env.CACHE_TTL_MS, 3000),
       recorder: this.recorder,
       log: (m) => console.log(m),
+      // Types and registrations OpenSky leaves out, from adsbdb (credited on the data sources page).
+      airframeLookup: env.ENRICHMENT === 'off' ? undefined : lookupAirframe,
     });
   }
 
@@ -67,6 +70,7 @@ export class FlightHub extends DurableObject<Env> {
             providers: this.service.providerStatus(),
             skipped: this.skipped,
             cachedBuckets: this.service.cachedBuckets,
+            airframes: this.service.airframeStats,
             pendingTrackPoints: this.recorder?.pending ?? 0,
           });
         default:

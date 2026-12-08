@@ -120,6 +120,8 @@ export interface FlightInfo {
     reg?: string;
     owner?: string;
   };
+  /** The published route was listed the wrong way round for where the aircraft has been; shown as flown. */
+  routeReversed?: boolean;
   /** Attribution string to show next to the data. */
   source?: string;
 }

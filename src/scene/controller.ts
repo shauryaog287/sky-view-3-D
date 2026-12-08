@@ -119,6 +119,7 @@ export class SceneController {
       this.airport3d.setLayer(s.kind);
       this.cameras.minGroundFovDeg = s.kind === 'google3d' ? 10 : 34;
       this.applyTerrain();
+      this.replaceGroundCamera();
     });
     this.disposers.push(effect(() => (void terrain3d.value, this.applyTerrain())));
 
@@ -142,7 +143,9 @@ export class SceneController {
       dt = this.lastFrame ? Math.min(0.25, (now - this.lastFrame) / 1000) : 0.016;
       this.lastFrame = now;
       if (this.aircraft.models) this.aircraft.models.silhouettes = cameraMode.value === 'free' || cameraMode.value === 'orbit' || cameraMode.value === 'chase';
-      this.aircraft.immersive = !!followHex.value && (cameraMode.value === 'cockpit' || cameraMode.value === 'window');
+      const inScene = !!followHex.value && cameraMode.value !== 'free';
+      this.aircraft.immersive = inScene && (cameraMode.value === 'cockpit' || cameraMode.value === 'window');
+      this.aircraft.specks = inScene;
       if (this.aircraft.models && now - this.lastNight > 2000) {
         // Navigation lights come on at dusk where the camera is.
         this.lastNight = now;
@@ -291,6 +294,14 @@ export class SceneController {
     if (want) this.viewer.scene.terrainProvider = this.openTerrain.create();
     else if (this.baseLayers.current.kind === 'satellite') this.viewer.scene.terrainProvider = new EllipsoidTerrainProvider();
     this.airport3d.rebuild();
+    this.replaceGroundCamera();
+  }
+
+  /** The ground under a tower / runway camera changed (terrain or map switched): stand it on the new ground. */
+  private replaceGroundCamera() {
+    const hex = followHex.value;
+    const mode = cameraMode.value;
+    if (hex && (mode === 'tower' || mode === 'runway')) this.prepareGroundCamera(hex, mode);
   }
 
   private onPhase(hex: string, _prev: FlightPhase | undefined, next: FlightPhase) {

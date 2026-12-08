@@ -3,9 +3,20 @@ import type { AircraftState } from '../../shared/types';
 import { MotionTrack } from '../motion/smoother';
 import { isNonAircraft, modelClassFor, type ModelClass } from '../../shared/aircraftTypes';
 import { modelIdFor } from '../../shared/aircraftModels';
-import { airlineFromCallsign } from '../../shared/airlines';
+import { airlineFromCallsign, fleetTypeFromCallsign } from '../../shared/airlines';
 
-const modelFor = (s: AircraftState, cls: ModelClass) => modelIdFor(s.type, cls, airlineFromCallsign(s.callsign)?.icao);
+/** Type to draw: the reported one, else the airline's main type unless the emitter category says it is another size. */
+const drawType = (s: AircraftState) => {
+  if (s.type) return s.type;
+  const guess = fleetTypeFromCallsign(s.callsign);
+  if (!guess || !s.category) return guess;
+  const g = modelClassFor(guess);
+  const c = modelClassFor(undefined, s.category);
+  // "A2" (small, 15,500–75,000 lb) covers turboprops and regional jets as well as business jets.
+  return g === c || (s.category === 'A2' && (g === 'turboprop' || g === 'regional')) ? guess : undefined;
+};
+const classFor = (s: AircraftState) => modelClassFor(drawType(s), s.category);
+const modelFor = (s: AircraftState, cls: ModelClass) => modelIdFor(drawType(s), cls, airlineFromCallsign(s.callsign)?.icao);
 
 export interface LiveAircraft {
   hex: string;
@@ -50,7 +61,7 @@ export class AircraftStore {
       let a = this.map.get(s.hex);
       const fixT = Math.min(this.toClient(s.posTs), now);
       if (!a) {
-        const modelClass = modelClassFor(s.type, s.category);
+        const modelClass = classFor(s);
         a = { hex: s.hex, state: s, motion: new MotionTrack(), modelClass, modelId: modelFor(s, modelClass), lastUpdate: now, firstSeen: now };
         this.map.set(s.hex, a);
         changed = true;
@@ -60,8 +71,8 @@ export class AircraftStore {
         // Keep enrichment fields if this report lacks them.
         const before = a.state;
         a.state = { ...a.state, ...stripUndefined(s) };
-        if (a.state.type !== before.type || a.state.callsign !== before.callsign) {
-          a.modelClass = modelClassFor(a.state.type, a.state.category);
+        if (a.state.type !== before.type || a.state.callsign !== before.callsign || a.state.category !== before.category) {
+          a.modelClass = classFor(a.state);
           a.modelId = modelFor(a.state, a.modelClass);
         }
         a.lastUpdate = now;
