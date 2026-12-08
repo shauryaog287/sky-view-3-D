@@ -58,6 +58,45 @@ export class Builder {
     }
   }
 
+  /**
+   * Normals from the lathe's actual surface (differences to the neighbouring vertices along and around it). The
+   * default normals only follow the change in radius; where the section centre drops or the outline bends (the nose:
+   * radome, windscreen break) they leaned the wrong way and shaded the radome like a ball. Degenerate rings (a nose
+   * or tail point) keep the default.
+   */
+  private surfaceNormals(p: Part, base: number, rings: number, segments: number) {
+    const ring = segments + 1;
+    const P = (i: number, s: number): V3 => {
+      const k = (base + i * ring + (((s % segments) + segments) % segments)) * 3;
+      return [p.positions[k], p.positions[k + 1], p.positions[k + 2]];
+    };
+    const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    const out: V3[] = [];
+    for (let i = 0; i < rings; i++) {
+      for (let s = 0; s <= segments; s++) {
+        const around = sub(P(i, s + 1), P(i, s - 1));
+        let along = sub(P(Math.min(rings - 1, i + 1), s), P(Math.max(0, i - 1), s));
+        if (Math.hypot(...along) < 1e-9) along = [0, 0, 1];
+        const n: V3 = [around[1] * along[2] - around[2] * along[1], around[2] * along[0] - around[0] * along[2], around[0] * along[1] - around[1] * along[0]];
+        const len = Math.hypot(...n);
+        const k = (base + i * ring + s) * 3;
+        const old: V3 = [p.normals[k], p.normals[k + 1], p.normals[k + 2]];
+        if (len < 1e-9 || Math.hypot(...around) < 1e-6) {
+          out.push(old);
+          continue;
+        }
+        const sign = n[0] * old[0] + n[1] * old[1] + n[2] * old[2] < 0 ? -1 : 1;
+        out.push([(sign * n[0]) / len, (sign * n[1]) / len, (sign * n[2]) / len]);
+      }
+    }
+    out.forEach((n, j) => {
+      const k = (base + j) * 3;
+      p.normals[k] = n[0];
+      p.normals[k + 1] = n[1];
+      p.normals[k + 2] = n[2];
+    });
+  }
+
   private vert(p: Part, pos: V3, n: V3, uv: [number, number], livery: number) {
     p.positions.push(pos[0], pos[1], pos[2]);
     p.normals.push(n[0], n[1], n[2]);
@@ -84,7 +123,7 @@ export class Builder {
     stations: Station[],
     segments: number,
     offset: V3 = [0, 0, 0],
-    o: { uZ0?: number; uZ1?: number; livery?: number; caps?: boolean; inside?: boolean } = {},
+    o: { uZ0?: number; uZ1?: number; livery?: number; caps?: boolean; inside?: boolean; surfaceNormals?: boolean } = {},
   ) {
     const p = this.part(material);
     const zs = stations.map((s) => s[0]);
@@ -114,6 +153,7 @@ export class Builder {
         );
       }
     }
+    if (o.surfaceNormals) this.surfaceNormals(p, base, stations.length, segments);
     for (let i = 0; i < stations.length - 1; i++) {
       for (let s = 0; s < segments; s++) {
         const a = base + i * ring + s;

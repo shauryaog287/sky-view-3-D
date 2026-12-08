@@ -98,8 +98,11 @@ function liveryShader(paintAttr: boolean, glassInfo: ModelGlass | undefined): Cu
             vec3 skyCol = mix(vec3(0.33, 0.58, 0.78), vec3(0.06, 0.2, 0.46), smoothstep(0.05, 0.7, sky));
             skyCol = mix(vec3(0.03, 0.05, 0.06), skyCol, smoothstep(-0.25, 0.05, sky));
             float day = 1.0 - max(u_glass.z, u_glass.w) * 0.96;
-            d = mix(d, vec3(0.008, 0.03, 0.06), glass);
-            material.emissive += glass * skyCol * fres * day * 0.9;
+            // Flight-deck glass is a big, smooth, mirror-like pane; cabin windows are small acrylic panes set in the
+            // skin that read almost black from outside, with only a soft sky sheen at grazing angles.
+            float deck = step(u_glass.y, along);
+            d = mix(d, mix(vec3(0.006, 0.012, 0.02), vec3(0.008, 0.03, 0.06), deck), glass);
+            material.emissive += glass * skyCol * fres * day * mix(0.42, 0.9, deck);
             material.roughness = mix(material.roughness, 0.05, glass);
             material.specular = mix(material.specular, vec3(0.05), glass);
             // Night: the cabin is lit (some blinds down), the flight deck only dimly.

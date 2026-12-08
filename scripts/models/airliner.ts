@@ -109,6 +109,7 @@ export const MATERIALS: Record<string, MaterialDef> = {
   pylon: { color: lin('#d2d6db'), metallic: 0.25, roughness: 0.4 },
   inlet: { color: lin('#7d838b'), metallic: 0.6, roughness: 0.35 },
   fan: { color: lin('#101215'), metallic: 0.5, roughness: 0.45, doubleSided: true },
+  fanBlade: { color: lin('#6c727a'), metallic: 0.85, roughness: 0.32, doubleSided: true },
   spinner: { color: lin('#aab0b7'), metallic: 0.85, roughness: 0.22 },
   core: { color: lin('#8f959c'), metallic: 0.6, roughness: 0.35 },
   exhaust: { color: lin('#5d5650'), metallic: 0.6, roughness: 0.5 },
@@ -133,7 +134,7 @@ const C = {
   window: hex('#1d3550'),
   glass: hex('#1b3a58'),
   frame: hex('#24272b'),
-  seam: hex('#a9b0b8'),
+  seam: hex('#80878f'),
   mask: hex('#15181c'),
   apu: hex('#3b3f45'),
 };
@@ -227,7 +228,7 @@ export interface Built {
 
 // ── Builder ─────────────────────────────────────────────────────────────────
 
-export function buildAirliner(s: AirlinerSpec, texW = 2048, texH = 512): Built {
+export function buildAirliner(s: AirlinerSpec, texW = 2048, texH = 1024): Built {
   const b = new Builder();
   const L = s.L;
   const R = s.R;
@@ -279,19 +280,41 @@ export function buildAirliner(s: AirlinerSpec, texW = 2048, texH = 512): Built {
   };
   const smoothTop = (d: number) => tipY + (Rv + humpAt(d) - tipY) * tipSup(d / Ln, nose.pt);
   const crease = s.nose !== 'prop';
+  // Crown line on the centre line, in three parts as on the real aircraft:
+  //  radome: from the rounded tip up to the windscreen sill, still rising there (≈ 20°), so it reads as a tapering
+  //          dome. (It used to level off at the sill and the windscreen then rose from a flat ledge: the radome looked
+  //          like a ball stuck on the front.)
+  //  windscreen: the front panes are flat, so the centre post is a straight line at the panes' slope (as steep as the
+  //          front edge of the windscreen in side view), up to the top edge of the front panes.
+  //  brow: from the top of the panes the roof eases into the plain crown line with matching slope.
   const dS = (ws.d0 + 0.04) * R; // windscreen sill on the centre line, m from the tip
-  const dT = (ws.posts[0] ?? (ws.d0 + ws.d1) / 2) * R; // top of the front panes (first post)
   const hS = (ws.yb0 + 0.04) * Rv;
-  const hT = smoothTop(dT);
+  const kWs = Math.min(1.7, Math.max(0.9, ((ws.yt0 - ws.yb0) * Rv) / (ws.fs * R)));
+  const hW = (ws.yt0 + 0.03) * Rv;
+  const dW = dS + (hW - hS) / kWs; // top of the front panes on the centre line
+  const dR = Math.min(Ln * 0.985, dW + 1.15 * R); // where the brow meets the plain crown line
+  const slopeAt = (f: (d: number) => number, d: number) => (f(d + 0.01) - f(d - 0.01)) / 0.02;
+  const hR = smoothTop(dR);
+  const mR = slopeAt(smoothTop, dR);
+  const mW = Math.max(0.42 * kWs, (hR - hW) / (dR - dW) + 0.08);
   const noseTop = (d: number) => {
-    const o = smoothTop(d);
-    if (!crease || d >= dT) return o;
-    if (d <= dS) return Math.min(o, tipY + (hS - tipY) * tipSup(d / dS, 1.7));
-    const t = (d - dS) / (dT - dS);
-    return Math.min(o, hS + (hT - hS) * t * (1.25 - 0.25 * t));
+    if (!crease || d >= dR) return smoothTop(d);
+    if (d <= dS) {
+      const u = d / dS;
+      return tipY + (hS - tipY) * (0.82 * Math.sqrt(u) + 0.18 * u);
+    }
+    if (d <= dW) return hS + (d - dS) * kWs;
+    // Cubic Hermite from (dW, hW, mW) to (dR, hR, mR).
+    const h = dR - dW;
+    const t = (d - dW) / h;
+    const t2 = t * t;
+    const t3 = t2 * t;
+    return (2 * t3 - 3 * t2 + 1) * hW + (t3 - 2 * t2 + t) * h * mW + (-2 * t3 + 3 * t2) * hR + (t3 - t2) * h * mR;
   };
   const base = [1, 0.86, 0.72, 0.6, 0.49, 0.39, 0.3, 0.22, 0.155, 0.1, 0.06, 0.032, 0.014, 0.004, 0];
-  const extra = crease ? [0.7 * dS, 0.86 * dS, dS, dS + 0.25 * (dT - dS), dS + 0.5 * (dT - dS), dS + 0.75 * (dT - dS), dT, dT + 0.18 * R].map((d) => d / Ln) : [];
+  const extra = crease
+    ? [0.45 * dS, 0.7 * dS, 0.86 * dS, dS, dS + 0.5 * (dW - dS), dW, dW + 0.2 * (dR - dW), dW + 0.45 * (dR - dW), dW + 0.72 * (dR - dW), dR].map((d) => d / Ln)
+    : [];
   const us = [...base.filter((u) => u === 0 || u === 1 || extra.every((e) => Math.abs(e - u) > 0.03)), ...extra.filter((u) => u > 0 && u < 1)].sort((a, b) => b - a);
   for (const u of us) {
     stations.push(st(z1 - u * Ln, noseTop(u * Ln), tipY - (Rv + tipY) * tipSup(u, nose.pb), R * tipSup(u, nose.pw)));
@@ -305,7 +328,7 @@ export function buildAirliner(s: AirlinerSpec, texW = 2048, texH = 512): Built {
     return p.yc - p.r;
   };
   const hwAt = (z: number) => profileAt(stations, z).hw;
-  b.lathe('fuselage', stations, segs, [0, 0, 0], { uZ0: z0, uZ1: z1, livery: ZONE.FUSELAGE });
+  b.lathe('fuselage', stations, segs, [0, 0, 0], { uZ0: z0, uZ1: z1, livery: ZONE.FUSELAGE, surfaceNormals: true });
 
   // ── Texture ──
   const winY = yc + s.windows.y * Rv;
@@ -320,7 +343,7 @@ export function buildAirliner(s: AirlinerSpec, texW = 2048, texH = 512): Built {
   layers.push((p) => (p.z < z0 + 0.06 * R ? C.apu : undefined));
   // Level waterline (height over the centre line, not over each section) so it does not run to a point at the nose.
   if (s.greyBelly !== false) layers.push((p) => (p.y - yc < -0.46 * Rv ? C.belly : undefined));
-  const textures: Record<string, Texture> = { fus: paintLathe(texW, texH, stations, z0, z1, layers, C.white) };
+  const textures: Record<string, Texture> = { fus: paintLathe(texW, texH, stations, z0, z1, layers, C.white, 3) };
 
   // ── Wing ──
   const w = s.wing;
@@ -374,6 +397,27 @@ export function buildAirliner(s: AirlinerSpec, texW = 2048, texH = 512): Built {
       return [lerp(fz0, fz1, t), Math.max(0.02, rf * shape), fy, (R * 0.55) / rf];
     });
     b.lathe('fairing', fst, 20);
+  }
+
+  // Flap track fairings ("canoes") under the trailing edge of a low wing: three a side on narrowbodies, four on
+  // widebodies, clear of the wing-mounted engines.
+  if (w.pos === 'low') {
+    const wingEngines = s.engines.filter((e) => e.kind === 'fan').map((e) => [e.x, e.dia / 2] as const);
+    const spots = (semi > 22 ? [0.2, 0.36, 0.52, 0.68] : [0.24, 0.45, 0.65]).map((f) => f * semi).filter((x) => x > R * 1.3 && wingEngines.every(([ex, er]) => Math.abs(x - ex) > er * 1.25));
+    for (const x of spots) {
+      const c = chordAt(x);
+      const te = leAt(x) - c;
+      const r = Math.max(0.1, c * 0.06);
+      const yTop = wyAt(x) - naca(0.6) * tcAt(x) * c * 0.7 * 0.6;
+      const fz0 = leAt(x) - c * 0.42;
+      const fz1 = te - c * 0.3;
+      const fst: Station[] = [0, 0.08, 0.22, 0.45, 0.7, 0.88, 1].map((t) => {
+        const shape = t < 0.3 ? sup(t / 0.3, 2) : sup((1 - t) / 0.7, 1.35);
+        return [lerp(fz1, fz0, 1 - t), Math.max(0.01, r * shape), yTop - r * 0.55 * shape, 0.5];
+      });
+      fst.sort((a, b2) => a[0] - b2[0]);
+      for (const side of [1, -1]) b.lathe('fairing', fst, 12, [side * x, 0, 0]);
+    }
   }
 
   // ── Engines ──
@@ -514,33 +558,38 @@ export function buildAirliner(s: AirlinerSpec, texW = 2048, texH = 512): Built {
 function windscreenLayer(nose: NoseDef, z1: number, yc: number, R: number, Rv: number): Layer {
   const w = nose.ws;
   const m = w.mask ?? 0;
-  const frameM = 0.06;
-  const seal = 0.022;
-  const wrapEnd = w.posts[0] ?? (w.d0 + w.d1) / 2;
+  /** Half-widths (m): posts between panes, the rubber seal round each pane. */
+  const postH = 0.055;
+  const sealW = 0.03;
   const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
-  /** Inside the windscreen outline, grown by `g` (× R / × Rv) for the A350's black mask. */
-  const inside = (d: number, yr: number, crown: number, g: number) => {
-    const yb = lerp(w.yb0, w.yb1, (d - w.d0) / (w.d1 - w.d0)) - g;
-    if (yr < yb) return false;
-    const front = w.d0 + w.fs * clamp((yr - w.yb0) / (w.yt0 - w.yb0), 0, 3) - g;
-    if (d < front) return false;
-    const rear = w.d1 - w.rs * clamp((yr - w.yb1) / (w.yt1 - w.yb1), 0, 1) + g * 0.6;
-    if (d > rear) return false;
-    // Front panes wrap over the nose to the centre post; behind the first post only the side windows remain.
-    const top = d <= wrapEnd ? Infinity : lerp(w.yt0, w.yt1, clamp((d - w.d0 - w.fs) / (w.d1 - w.rs - w.d0 - w.fs), 0, 1)) + g * 0.5;
-    return yr <= top;
+  // Posts lean back like the windscreen's front edge. The first one is the corner post between the flat front panes
+  // and the side windows (there used to be a second corner post at w.sp across the front as well: three panes a side
+  // from the front, which read as one wrap-round canopy).
+  const lean = (0.5 * w.fs) / (w.yt0 - w.yb0);
+  const postAt = (pd: number, yr: number) => pd + lean * (yr - w.yb0);
+  const corner = w.posts[0] ?? (w.d0 + w.d1) / 2;
+  /** Distance (× R) inside the windscreen outline; negative outside. */
+  const depth = (d: number, yr: number) => {
+    const yb = lerp(w.yb0, w.yb1, clamp((d - w.d0) / (w.d1 - w.d0), 0, 1));
+    const front = d < postAt(corner, yr);
+    // Front panes: level top edge. Side windows: the top edge runs from there to the rear top corner.
+    const yt = front ? w.yt0 : lerp(w.yt0, w.yt1, clamp((d - postAt(corner, yr)) / Math.max(0.05, w.d1 - w.rs - postAt(corner, yr)), 0, 1));
+    const rear = w.d1 - w.rs * clamp((yr - w.yb1) / (w.yt1 - w.yb1), 0, 1);
+    return Math.min(((yr - yb) * Rv) / R, ((yt - yr) * Rv) / R, rear - d);
   };
   return (p) => {
     const d = (z1 - p.z) / R;
-    if (d < w.d0 - 0.3 || d > w.d1 + 0.3) return undefined;
+    if (d < w.d0 - 0.4 || d > w.d1 + 0.4) return undefined;
     const yr = (p.y - yc) / Rv;
-    const crown = (p.yc + p.r - yc) / Rv;
-    const inGlass = inside(d, yr, crown, 0);
-    if (!inGlass) return m && inside(d, yr, crown, m) ? C.mask : inside(d, yr, crown, seal) ? C.frame : undefined;
-    const frame = m ? C.mask : C.frame;
-    if (Math.abs(p.x) < frameM * 0.8) return frame;
-    for (const pd of w.posts) if (Math.abs(d - pd) * R < frameM) return frame;
-    if (p.hw > 0 && Math.abs(Math.abs(p.x) / p.hw - w.sp) * p.hw < frameM) return frame;
+    const k = depth(d, yr) * R; // m inside the outline
+    if (k < -sealW - m * R) return undefined;
+    if (k < 0) return k > -sealW ? C.frame : C.mask;
+    // Posts: centre post and the posts between panes (in the fuselage colour, as on the real aircraft, edged by the
+    // seals of the panes on either side). With the A350-style mask they are black.
+    let post = Math.abs(p.x) - postH;
+    for (const pd of w.posts) post = Math.min(post, Math.abs(d - postAt(pd, yr)) * R - postH);
+    if (post < 0) return m ? C.mask : undefined;
+    if (post < sealW || k < sealW) return C.frame;
     return C.glass;
   };
 }
@@ -579,7 +628,7 @@ function doorLayers(s: AirlinerSpec, z1: number, yc: number, Rv: number, winY: n
     const h = kind === 'exit' ? 0.96 : kind === 'cargo' ? 1.7 : 1.88;
     const yb = kind === 'exit' ? baseY - 0.58 : kind === 'cargo' ? yc - Rv * 0.72 : baseY - 1.02;
     const zc = z1 - d.z;
-    const t = 0.035;
+    const t = 0.016; // half the seam: real door gaps are a dark line a centimetre or two wide
     const side = kind === 'cargo' ? -1 : 0; // cargo doors on the right (−X) side
     out.push((p) => {
       if (Math.abs(p.x) < p.hw * 0.3 || (side && Math.sign(p.x) !== side)) return undefined;
@@ -604,12 +653,30 @@ function fan(b: Builder, cx: number, cy: number, zf: number, Rn: number, len: nu
   b.lathe('nacelle', [[at(0.62), Rn * 0.86], [at(0.45), Rn * 0.97], [at(0.25), Rn], [at(0.1), Rn * 0.985], [at(0.035), Rn * 0.955]], seg, o, { caps: false, livery: ZONE.ENGINE });
   b.lathe('lip', [[at(0.035), Rn * 0.955], [at(0.008), Rn * 0.925], [at(0), Rn * 0.885]], seg, o, { caps: false });
   b.lathe('inlet', [[at(0.15), Rn * 0.8], [at(0.05), Rn * 0.84], [at(0), Rn * 0.885]], seg, o, { inside: true });
-  b.disc('fan', [cx, cy, at(0.15)], Rn * 0.81, 'z', seg);
+  b.disc('fan', [cx, cy, at(0.15) - 0.02], Rn * 0.81, 'z', seg);
+  fanBlades(b, cx, cy, at(0.15), Rn * 0.25, Rn * 0.8, Rn > 1 ? 22 : 18, len * 0.07);
   b.lathe('spinner', [[at(0.15), Rn * 0.27], [at(0.11), Rn * 0.22], [at(0.075), Rn * 0.12], [at(0.055), 0.001]], 16, o, { caps: false });
   b.disc('fan', [cx, cy, at(0.62)], Rn * 0.86, 'z', seg, Rn * 0.6);
   b.lathe('core', [[at(0.86), Rn * 0.43], [at(0.74), Rn * 0.55], [at(0.6), Rn * 0.61]], 20, o, { caps: false });
   b.disc('fan', [cx, cy, at(0.86)], Rn * 0.43, 'z', 20, Rn * 0.3);
   b.lathe('exhaust', [[at(1), Rn * 0.03], [at(0.93), Rn * 0.2], [at(0.86), Rn * 0.3]], 16, o, { caps: false });
+}
+
+/**
+ * Fan blades seen through the inlet: wide-chord metal blades, pitched and swept like a modern turbofan's, with dark
+ * gaps between them (the disc behind). A flat black disc read as a hole from the front.
+ */
+function fanBlades(b: Builder, cx: number, cy: number, z: number, r0: number, r1: number, n: number, depth: number) {
+  const step = (Math.PI * 2) / n;
+  const P = (r: number, a: number, dz: number): V3 => [cx + Math.cos(a) * r, cy + Math.sin(a) * r, z + dz];
+  for (let k = 0; k < n; k++) {
+    const a = k * step;
+    // Root narrow and steeply pitched, tip wide, flatter and swept round (the "scimitar" look of wide-chord fans).
+    const root = step * 0.3;
+    const tip = step * 0.42;
+    const sweep = step * 0.18;
+    b.poly('fanBlade', [P(r0, a - root, depth * 0.5), P(r1, a - tip + sweep, depth * 0.3), P(r1, a + tip + sweep, -depth * 0.3), P(r0, a + root, -depth * 0.5)]);
+  }
 }
 
 /** Wing-mounted turboprop nacelle with spinner and propeller. */

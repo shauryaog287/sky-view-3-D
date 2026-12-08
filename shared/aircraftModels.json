@@ -3,7 +3,7 @@
  "models": {
   "a19n": {
    "file": "types/a19n.glb",
-   "rev": "31dc896ebf",
+   "rev": "a27e372d81",
    "name": "Airbus A319neo",
    "cls": "narrowbody",
    "length": 33.84,
@@ -54,7 +54,7 @@
   },
   "a20n": {
    "file": "types/a20n.glb",
-   "rev": "dbeca46be3",
+   "rev": "30106863cc",
    "name": "Airbus A320neo",
    "cls": "narrowbody",
    "length": 37.57,
@@ -160,7 +160,7 @@
   },
   "a21n": {
    "file": "types/a21n.glb",
-   "rev": "fc8e59eb9e",
+   "rev": "7b3c87c44d",
    "name": "Airbus A321neo",
    "cls": "narrowbody",
    "length": 44.51,
@@ -211,7 +211,7 @@
   },
   "a319": {
    "file": "types/a319.glb",
-   "rev": "46d888b80c",
+   "rev": "7c0f03e72b",
    "name": "Airbus A319",
    "cls": "narrowbody",
    "length": 33.84,
@@ -262,7 +262,7 @@
   },
   "a320": {
    "file": "types/a320.glb",
-   "rev": "5eb54f4b6b",
+   "rev": "956a4e2067",
    "name": "Airbus A320",
    "cls": "narrowbody",
    "length": 37.57,
@@ -368,7 +368,7 @@
   },
   "a321": {
    "file": "types/a321.glb",
-   "rev": "684a661a65",
+   "rev": "00dd14bfc3",
    "name": "Airbus A321",
    "cls": "narrowbody",
    "length": 44.51,
@@ -474,7 +474,7 @@
   },
   "a332": {
    "file": "types/a332.glb",
-   "rev": "272d91b1b5",
+   "rev": "681d9ee560",
    "name": "Airbus A330-200",
    "cls": "widebody",
    "length": 58.82,
@@ -525,7 +525,7 @@
   },
   "a333": {
    "file": "types/a333.glb",
-   "rev": "d8b9a083d2",
+   "rev": "c84d596adb",
    "name": "Airbus A330-300",
    "cls": "widebody",
    "length": 63.66,
@@ -576,7 +576,7 @@
   },
   "a339": {
    "file": "types/a339.glb",
-   "rev": "48797b1784",
+   "rev": "5b6871967b",
    "name": "Airbus A330-900neo",
    "cls": "widebody",
    "length": 63.66,
@@ -627,7 +627,7 @@
   },
   "a343": {
    "file": "types/a343.glb",
-   "rev": "016b277027",
+   "rev": "0edc5d26cd",
    "name": "Airbus A340-300",
    "cls": "widebody",
    "length": 63.66,
@@ -678,7 +678,7 @@
   },
   "a346": {
    "file": "types/a346.glb",
-   "rev": "c9e806ff26",
+   "rev": "5ac19b41e5",
    "name": "Airbus A340-600",
    "cls": "widebody",
    "length": 75.36,
@@ -729,7 +729,7 @@
   },
   "a359": {
    "file": "types/a359.glb",
-   "rev": "73d99eee6b",
+   "rev": "8a8cf5e7f9",
    "name": "Airbus A350-900",
    "cls": "widebody",
    "length": 66.8,
@@ -780,7 +780,7 @@
   },
   "a35k": {
    "file": "types/a35k.glb",
-   "rev": "23895f1fcc",
+   "rev": "7176b2156f",
    "name": "Airbus A350-1000",
    "cls": "widebody",
    "length": 73.79,
@@ -831,7 +831,7 @@
   },
   "a388": {
    "file": "types/a388.glb",
-   "rev": "e36e540cb3",
+   "rev": "cfa8d532cf",
    "name": "Airbus A380-800",
    "cls": "widebody",
    "length": 72.72,
@@ -949,7 +949,7 @@
   },
   "at45": {
    "file": "types/at45.glb",
-   "rev": "6d31da7686",
+   "rev": "69a8e11db7",
    "name": "ATR 42",
    "cls": "turboprop",
    "length": 22.67,
@@ -1000,7 +1000,7 @@
   },
   "at76": {
    "file": "types/at76.glb",
-   "rev": "5c1569fef6",
+   "rev": "12e55199bd",
    "name": "ATR 72",
    "cls": "turboprop",
    "length": 27.17,
@@ -1106,7 +1106,7 @@
   },
   "b37m": {
    "file": "types/b37m.glb",
-   "rev": "d64459cf67",
+   "rev": "3d67486ee0",
    "name": "Boeing 737 MAX 7",
    "cls": "narrowbody",
    "length": 35.56,
@@ -1157,7 +1157,7 @@
   },
   "b38m": {
    "file": "types/b38m.glb",
-   "rev": "9459e8cca9",
+   "rev": "d76cac68bd",
    "name": "Boeing 737 MAX 8",
    "cls": "narrowbody",
    "length": 39.47,
@@ -1263,7 +1263,7 @@
   },
   "b39m": {
    "file": "types/b39m.glb",
-   "rev": "aadd920ca8",
+   "rev": "0505e1222b",
    "name": "Boeing 737 MAX 9/10",
    "cls": "narrowbody",
    "length": 42.16,
@@ -1314,7 +1314,7 @@
   },
   "b712": {
    "file": "types/b712.glb",
-   "rev": "05f2c8c67a",
+   "rev": "46076802c8",
    "name": "Boeing 717",
    "cls": "narrowbody",
    "length": 37.81,
@@ -1365,7 +1365,7 @@
   },
   "b737": {
    "file": "types/b737.glb",
-   "rev": "5f95dad8b7",
+   "rev": "3f1c51655e",
    "name": "Boeing 737-700",
    "cls": "narrowbody",
    "length": 33.63,
@@ -1416,7 +1416,7 @@
   },
   "b738": {
    "file": "types/b738.glb",
-   "rev": "2b45218132",
+   "rev": "697ef145e8",
    "name": "Boeing 737-800",
    "cls": "narrowbody",
    "length": 39.47,
@@ -1522,7 +1522,7 @@
   },
   "b739": {
    "file": "types/b739.glb",
-   "rev": "63dbab1024",
+   "rev": "83756658ee",
    "name": "Boeing 737-900",
    "cls": "narrowbody",
    "length": 42.11,
@@ -1573,7 +1573,7 @@
   },
   "b744": {
    "file": "types/b744.glb",
-   "rev": "f1dbe8d73b",
+   "rev": "be49d4376c",
    "name": "Boeing 747-400",
    "cls": "widebody",
    "length": 70.66,
@@ -1630,7 +1630,7 @@
   },
   "b748": {
    "file": "types/b748.glb",
-   "rev": "128dc454cf",
+   "rev": "1997c590dc",
    "name": "Boeing 747-8",
    "cls": "widebody",
    "length": 76.25,
@@ -1687,7 +1687,7 @@
   },
   "b752": {
    "file": "types/b752.glb",
-   "rev": "9eb6b01d9c",
+   "rev": "5a12e30faa",
    "name": "Boeing 757-200",
    "cls": "narrowbody",
    "length": 47.32,
@@ -1738,7 +1738,7 @@
   },
   "b763": {
    "file": "types/b763.glb",
-   "rev": "96e7416105",
+   "rev": "5e22a31855",
    "name": "Boeing 767-300",
    "cls": "widebody",
    "length": 54.94,
@@ -1789,7 +1789,7 @@
   },
   "b772": {
    "file": "types/b772.glb",
-   "rev": "fd61d6ae53",
+   "rev": "8991e75b08",
    "name": "Boeing 777-200",
    "cls": "widebody",
    "length": 63.73,
@@ -1840,7 +1840,7 @@
   },
   "b779": {
    "file": "types/b779.glb",
-   "rev": "f13d1c18cd",
+   "rev": "fe9388ef21",
    "name": "Boeing 777-9",
    "cls": "widebody",
    "length": 76.72,
@@ -1891,7 +1891,7 @@
   },
   "b77l": {
    "file": "types/b77l.glb",
-   "rev": "8512ef2a5a",
+   "rev": "8664e0d8fb",
    "name": "Boeing 777-200LR / 777F",
    "cls": "widebody",
    "length": 63.73,
@@ -1942,7 +1942,7 @@
   },
   "b77w": {
    "file": "types/b77w.glb",
-   "rev": "1d6520fc7a",
+   "rev": "82e352bddf",
    "name": "Boeing 777-300ER",
    "cls": "widebody",
    "length": 73.86,
@@ -1993,7 +1993,7 @@
   },
   "b788": {
    "file": "types/b788.glb",
-   "rev": "0e0012da0c",
+   "rev": "51507f68cc",
    "name": "Boeing 787-8",
    "cls": "widebody",
    "length": 56.72,
@@ -2044,7 +2044,7 @@
   },
   "b789": {
    "file": "types/b789.glb",
-   "rev": "45369b8662",
+   "rev": "8c64da52c1",
    "name": "Boeing 787-9",
    "cls": "widebody",
    "length": 62.81,
@@ -2150,7 +2150,7 @@
   },
   "b78x": {
    "file": "types/b78x.glb",
-   "rev": "c0b8f849e8",
+   "rev": "3190bfd9e3",
    "name": "Boeing 787-10",
    "cls": "widebody",
    "length": 68.28,
@@ -2201,7 +2201,7 @@
   },
   "bcs1": {
    "file": "types/bcs1.glb",
-   "rev": "e6266d6964",
+   "rev": "e5cf3ef7ba",
    "name": "Airbus A220-100",
    "cls": "narrowbody",
    "length": 35,
@@ -2252,7 +2252,7 @@
   },
   "bcs3": {
    "file": "types/bcs3.glb",
-   "rev": "1b47b037d3",
+   "rev": "b1ff043a98",
    "name": "Airbus A220-300",
    "cls": "narrowbody",
    "length": 38.7,
@@ -2303,7 +2303,7 @@
   },
   "be20": {
    "file": "types/be20.glb",
-   "rev": "4f4a1b9e1d",
+   "rev": "89bc449f3d",
    "name": "Beechcraft King Air",
    "cls": "turboprop",
    "length": 13.34,
@@ -2354,7 +2354,7 @@
   },
   "bizh": {
    "file": "types/bizh.glb",
-   "rev": "e3954ca85f",
+   "rev": "cf41a77cdb",
    "name": "Large business jet",
    "cls": "bizjet",
    "length": 30.41,
@@ -2405,7 +2405,7 @@
   },
   "bizl": {
    "file": "types/bizl.glb",
-   "rev": "b0f260e9ee",
+   "rev": "4b6e50ab33",
    "name": "Light business jet",
    "cls": "bizjet",
    "length": 15.6,
@@ -2456,7 +2456,7 @@
   },
   "bizm": {
    "file": "types/bizm.glb",
-   "rev": "5059fafdee",
+   "rev": "8789997c13",
    "name": "Mid-size business jet",
    "cls": "bizjet",
    "length": 20.92,
@@ -2546,7 +2546,7 @@
   },
   "crj2": {
    "file": "types/crj2.glb",
-   "rev": "5eff23bf5c",
+   "rev": "5cd8e4a050",
    "name": "Bombardier CRJ200",
    "cls": "regional",
    "length": 26.77,
@@ -2652,7 +2652,7 @@
   },
   "crj7": {
    "file": "types/crj7.glb",
-   "rev": "969d2a8f02",
+   "rev": "1eb6dbceed",
    "name": "Bombardier CRJ700",
    "cls": "regional",
    "length": 32.51,
@@ -2703,7 +2703,7 @@
   },
   "crj9": {
    "file": "types/crj9.glb",
-   "rev": "67dbf07396",
+   "rev": "bd4ba66643",
    "name": "Bombardier CRJ900/1000",
    "cls": "regional",
    "length": 36.4,
@@ -2754,7 +2754,7 @@
   },
   "dh8d": {
    "file": "types/dh8d.glb",
-   "rev": "ac9e9c6227",
+   "rev": "6207ec057b",
    "name": "De Havilland Dash 8-400",
    "cls": "turboprop",
    "length": 32.83,
@@ -2860,7 +2860,7 @@
   },
   "e145": {
    "file": "types/e145.glb",
-   "rev": "e31abcf09d",
+   "rev": "f3c9bb21cd",
    "name": "Embraer ERJ-145",
    "cls": "regional",
    "length": 29.87,
@@ -2911,7 +2911,7 @@
   },
   "e170": {
    "file": "types/e170.glb",
-   "rev": "3b60f0613a",
+   "rev": "677a5ddea4",
    "name": "Embraer E175",
    "cls": "regional",
    "length": 31.68,
@@ -2962,7 +2962,7 @@
   },
   "e190": {
    "file": "types/e190.glb",
-   "rev": "6e6120ee43",
+   "rev": "844e369541",
    "name": "Embraer E190",
    "cls": "regional",
    "length": 36.24,
@@ -3013,7 +3013,7 @@
   },
   "e195": {
    "file": "types/e195.glb",
-   "rev": "ed0efd81e7",
+   "rev": "e4ba457d03",
    "name": "Embraer E195",
    "cls": "regional",
    "length": 38.65,
@@ -3103,7 +3103,7 @@
   },
   "md80": {
    "file": "types/md80.glb",
-   "rev": "ddd9f217d6",
+   "rev": "76a3032a88",
    "name": "McDonnell Douglas MD-80",
    "cls": "narrowbody",
    "length": 45.06,
@@ -3193,7 +3193,7 @@
   },
   "pc12": {
    "file": "types/pc12.glb",
-   "rev": "6a84a3978d",
+   "rev": "792442bdd6",
    "name": "Pilatus PC-12",
    "cls": "turboprop",
    "length": 14.4,
@@ -3273,13 +3273,13 @@
   "AT44": "at45",
   "AT45": "at45",
   "AT46": "at45",
-  "AT72": "at76-dl",
-  "AT73": "at76-dl",
-  "AT75": "at76-dl",
-  "AT76": "at76-dl",
+  "AT72": "at76",
+  "AT73": "at76",
+  "AT75": "at76",
+  "AT76": "at76",
   "B190": "be20",
   "B37M": "b37m",
-  "B38M": "b38m-dl",
+  "B38M": "b38m",
   "B39M": "b39m",
   "B3XM": "b39m",
   "B712": "b712",
@@ -3290,7 +3290,7 @@
   "B735": "b737",
   "B736": "b737",
   "B737": "b737",
-  "B738": "b738-dl",
+  "B738": "b738",
   "B739": "b739",
   "B741": "b744",
   "B742": "b744",
@@ -3355,8 +3355,8 @@
   "CL35": "bizm",
   "CL60": "bizh",
   "CN35": "at45",
-  "CRJ1": "crj2-dl",
-  "CRJ2": "crj2-dl",
+  "CRJ1": "crj2",
+  "CRJ2": "crj2",
   "CRJ7": "crj7",
   "CRJ9": "crj9",
   "CRJX": "crj9",

@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Model lab (dev only)</title>
+    <style>
+      html, body, #lab { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
+    </style>
+  </head>
+  <body>
+    <!-- Dev tool: `npm run dev`, then /model-lab.html. Draws aircraft models exactly as the app does (same viewer,
+         model pool and livery shader) so their look can be checked close up. Not part of the production build. -->
+    <div id="lab"></div>
+    <script type="module" src="/src/lab/modelLab.ts"></script>
+  </body>
+</html>

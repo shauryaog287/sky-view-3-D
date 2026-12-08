@@ -4,12 +4,19 @@ import { modelClassFor } from './aircraftTypes';
 
 describe('aircraft model selection', () => {
   it('prefers an imported model of the type, which must be paintable and credited', () => {
-    for (const [type, cls] of [['A320', 'narrowbody'], ['A20N', 'narrowbody'], ['A21N', 'narrowbody'], ['A321', 'narrowbody'], ['B738', 'narrowbody'], ['B38M', 'narrowbody'], ['B789', 'widebody'], ['A388', 'widebody'], ['AT76', 'turboprop'], ['DH8D', 'turboprop'], ['CRJ2', 'regional']] as const) {
+    for (const [type, cls] of [['A320', 'narrowbody'], ['A20N', 'narrowbody'], ['A21N', 'narrowbody'], ['A321', 'narrowbody'], ['B789', 'widebody'], ['A388', 'widebody'], ['DH8D', 'turboprop']] as const) {
       const e = modelEntry(modelIdFor(type, cls));
       expect(e.source).toBe('licensed');
       expect(e.livery && e.paintAttr && e.gear).toBe(true);
       expect(e.lights).toBeDefined();
       expect(e.licence && e.author && e.url).toBeTruthy();
+    }
+  });
+  it('draws the generated model where the imported one fell short (no cabin windows, no glass, odd nose)', () => {
+    for (const [type, cls] of [['B738', 'narrowbody'], ['B38M', 'narrowbody'], ['AT76', 'turboprop'], ['AT72', 'turboprop'], ['CRJ2', 'regional']] as const) {
+      const e = modelEntry(modelIdFor(type, cls));
+      expect(e.source, type).toBe('generated');
+      expect(e.glass?.cabin.length, type).toBeGreaterThan(0);
     }
   });
   it('picks the model of the exact ICAO type', () => {
