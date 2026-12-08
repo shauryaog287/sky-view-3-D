@@ -50,7 +50,9 @@ public values go in `.env.local` (frontend) or `worker/wrangler.toml` `[vars]`.
   being cut off. Anonymous OpenSky (400 credits a day) is used alongside it.
 - A free key raises the limit: request one at https://www.adsb.lol/mmb (1,000 requests/day), or feed the network
   with a receiver (7,200/day). Put it in `ADSBLOL_API_KEY` — `worker/.dev.vars` locally,
-  `npx wrangler secret put ADSBLOL_API_KEY --config worker/wrangler.toml` in production.
+  `npx wrangler secret put ADSBLOL_API_KEY --config worker/wrangler.toml` in production. Keyed responses carry no
+  rate-limit headers, so the Worker counts its own requests against `ADSBLOL_DAILY_LIMIT` (default 1000; set 7200
+  for a feeder key) and paces the same way.
 - airplanes.live no longer has a free API: plans start at $25/month (https://airplanes.live/api-plans/) and the API
   answers 403 without one. It is no longer in the default `PROVIDERS`; add `airplaneslive` back only with a plan.
 

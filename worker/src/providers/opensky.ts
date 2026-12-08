@@ -1,7 +1,7 @@
 import type { AircraftState } from '../../../shared/types';
 import type { BBox } from '../../../shared/geo';
 import { NM_TO_M, M_TO_FT, MS_TO_KT } from '../../../shared/geo';
-import { globalFetch, ProviderError, retryAfterMs, USER_AGENT, type FetchLike, type ProviderAdapter, type ProviderQuery, type ProviderQuota } from './types';
+import { globalFetch, ProviderError, retryAfterMs, USER_AGENT, type FetchLike, type ProviderAdapter, type ProviderQuery, type ProviderQuota, nextUtcMidnight } from './types';
 
 const TOKEN_URL = 'https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token';
 const API = 'https://opensky-network.org/api';
@@ -123,11 +123,6 @@ export function parseOpenSkyState(s: StateVector): AircraftState | undefined {
   if (squawk) st.squawk = squawk;
   if (cat !== undefined && CATEGORY[cat]) st.category = CATEGORY[cat];
   return st;
-}
-
-function nextUtcMidnight(now: number): number {
-  const d = new Date(now);
-  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1);
 }
 
 function pointBox(lat: number, lon: number, radiusNm: number): BBox {

@@ -9,6 +9,8 @@ ALLOWED_ORIGINS=*
 # Free keys raise that: adsb.lol https://www.adsb.lol/mmb (1,000/day; 7,200/day if you feed a receiver),
 # OpenSky account https://opensky-network.org (4,000 credits/day; API client under Account).
 ADSBLOL_API_KEY=
+# Requests a day your adsb.lol key allows (default 1000; 7200 for a feeder key).
+# ADSBLOL_DAILY_LIMIT=1000
 OPENSKY_CLIENT_ID=
 OPENSKY_CLIENT_SECRET=
 GOOGLE_MAPS_API_KEY=

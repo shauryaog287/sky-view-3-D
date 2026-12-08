@@ -66,6 +66,12 @@ export function rateLimitQuota(res: Response, now = Date.now()): ProviderQuota |
   return { remaining: Math.max(0, remaining), resetAt: now + Math.max(0, reset) * 1000 };
 }
 
+/** Start of the next UTC day: when daily provider quotas (OpenSky, adsb.lol) reset. */
+export function nextUtcMidnight(now: number): number {
+  const d = new Date(now);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1);
+}
+
 export const USER_AGENT = 'SkyView3D/0.1 (+https://github.com/shauryaog287/sky-view-3-D)';
 
 /** Workers' global fetch must be called unbound; storing `fetch` on an object breaks it ("Illegal invocation"). */

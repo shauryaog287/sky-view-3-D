@@ -21,7 +21,7 @@ export function createProviders(env: Env, fetchImpl: FetchLike = globalFetch): {
   for (const id of listVar(env.PROVIDERS, DEFAULT_PROVIDERS)) {
     switch (id) {
       case 'adsblol':
-        active.push(adsbLolProvider(fetchImpl, env.ADSBLOL_API_KEY));
+        active.push(adsbLolProvider(fetchImpl, env.ADSBLOL_API_KEY, intVar(env.ADSBLOL_DAILY_LIMIT, 1000)));
         break;
       case 'airplaneslive':
         active.push(airplanesLiveProvider(fetchImpl));

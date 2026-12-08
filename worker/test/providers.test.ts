@@ -68,6 +68,39 @@ describe('ReadsbV2Provider (adsb.lol)', () => {
     expect(p.quota!.resetAt - before).toBeLessThan(61_363_000);
   });
 
+  it('counts keyed requests against the daily limit when no rate-limit headers come back', async () => {
+    const f = fakeFetch(() => Response.json({ now: Date.now(), ac: [] }));
+    const p = adsbLolProvider(f.fn, 'k-123');
+    const before = Date.now();
+    await p.fetch({ kind: 'hex', hex: 'abcdef' });
+    await p.fetch({ kind: 'hex', hex: 'abcdef' });
+    expect(p.quota?.remaining).toBe(998);
+    const d = new Date(before);
+    expect(p.quota?.resetAt).toBe(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1));
+  });
+
+  it('uses the configured daily limit for a feeder key', async () => {
+    const f = fakeFetch(() => Response.json({ now: Date.now(), ac: [] }));
+    const p = adsbLolProvider(f.fn, 'k-123', 7200);
+    await p.fetch({ kind: 'hex', hex: 'abcdef' });
+    expect(p.quota?.remaining).toBe(7199);
+  });
+
+  it('treats a keyed 429 with a long Retry-After as the day used up, a short one as a burst', async () => {
+    let retryAfter: string | undefined;
+    const f = fakeFetch(() =>
+      retryAfter ? new Response('', { status: 429, headers: { 'Retry-After': retryAfter } }) : Response.json({ now: Date.now(), ac: [] }),
+    );
+    const p = adsbLolProvider(f.fn, 'k-123');
+    await p.fetch({ kind: 'hex', hex: 'abcdef' });
+    retryAfter = '2';
+    await expect(p.fetch({ kind: 'hex', hex: 'abcdef' })).rejects.toMatchObject({ status: 429 });
+    expect(p.quota?.remaining).toBe(998);
+    retryAfter = '18000';
+    await expect(p.fetch({ kind: 'hex', hex: 'abcdef' })).rejects.toMatchObject({ status: 429 });
+    expect(p.quota?.remaining).toBe(0);
+  });
+
   it('sends no key header without a key', async () => {
     let headers: Record<string, string> = {};
     const f = fakeFetch((_url, init) => {

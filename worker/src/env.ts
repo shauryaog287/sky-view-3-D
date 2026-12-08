@@ -27,6 +27,8 @@ export interface Env {
   PAYMENTS_LIVE_ACK?: string;
   COMMERCIAL_PROVIDER?: string;
   OPENSKY_DAILY_CREDITS?: string;
+  /** Requests a day the adsb.lol key allows (default 1,000; 7,200 for a feeder key). Keyed responses don't say. */
+  ADSBLOL_DAILY_LIMIT?: string;
   OVERPASS_URLS?: string; // comma-separated Overpass API endpoints for 3D airport scenery
 
   // ── Secrets ──
