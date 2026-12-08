@@ -49,6 +49,36 @@ describe('ReadsbV2Provider (adsb.lol)', () => {
     expect(err.status).toBe(429);
     expect(err.retryAfterMs).toBe(7000);
   });
+
+  it('sends the API key and remembers the daily quota from the rate-limit headers', async () => {
+    let key: string | undefined;
+    const f = fakeFetch((_url, init) => {
+      key = (init?.headers as Record<string, string>)['x-api-key'];
+      return Response.json(
+        { now: Date.now(), ac: [] },
+        { headers: { 'x-ratelimit-limit': '1000, 1000;w=86400', 'x-ratelimit-remaining': '436', 'x-ratelimit-reset': '61353' } },
+      );
+    });
+    const p = adsbLolProvider(f.fn, 'k-123');
+    const before = Date.now();
+    await p.fetch({ kind: 'hex', hex: 'abcdef' });
+    expect(key).toBe('k-123');
+    expect(p.quota?.remaining).toBe(436);
+    expect(p.quota!.resetAt - before).toBeGreaterThanOrEqual(61_353_000);
+    expect(p.quota!.resetAt - before).toBeLessThan(61_363_000);
+  });
+
+  it('sends no key header without a key', async () => {
+    let headers: Record<string, string> = {};
+    const f = fakeFetch((_url, init) => {
+      headers = init?.headers as Record<string, string>;
+      return Response.json({ now: Date.now(), ac: [] });
+    });
+    const p = adsbLolProvider(f.fn);
+    await p.fetch({ kind: 'hex', hex: 'abcdef' });
+    expect('x-api-key' in headers).toBe(false);
+    expect(p.quota).toBeUndefined();
+  });
 });
 
 describe('OpenSkyProvider', () => {
@@ -76,6 +106,29 @@ describe('OpenSkyProvider', () => {
     expect(a[0].vrate).toBe(1594);
   });
 
+  it('works anonymously without credentials and tracks the credits left', async () => {
+    const urls: string[] = [];
+    const f = fakeFetch((url, init) => {
+      urls.push(url);
+      expect((init?.headers as Record<string, string>).Authorization).toBeUndefined();
+      return Response.json({ time: 1700000000, states: [] }, { headers: { 'X-Rate-Limit-Remaining': '396' } });
+    });
+    const p = new OpenSkyProvider(undefined, undefined, f.fn, undefined, () => Date.UTC(2026, 11, 8, 6, 0));
+    await p.fetch({ kind: 'point', lat: 28.5, lon: 77.1, radiusNm: 60 });
+    expect(urls.every((u) => !u.includes('openid-connect'))).toBe(true);
+    expect(p.quota).toEqual({ remaining: 396, resetAt: Date.UTC(2026, 11, 9) });
+    expect(p.limits.refillPerSec).toBeCloseTo(400 / 10_800, 6);
+  });
+
+  it('learns when credits come back from a 429', async () => {
+    const f = fakeFetch(() => new Response('', { status: 429, headers: { 'X-Rate-Limit-Retry-After-Seconds': '3600' } }));
+    const p = new OpenSkyProvider(undefined, undefined, f.fn, undefined, () => 1_000_000);
+    const err = await p.fetch({ kind: 'hex', hex: '801822' }).catch((e) => e);
+    expect(err.status).toBe(429);
+    expect(err.retryAfterMs).toBe(3_600_000);
+    expect(p.quota).toEqual({ remaining: 0, resetAt: 1_000_000 + 3_600_000 });
+  });
+
   it('charges credits by area', () => {
     const p = new OpenSkyProvider('id', 's', fetch);
     expect(p.cost({ kind: 'bbox', bbox: { minLat: 0, maxLat: 4, minLon: 0, maxLon: 4 } })).toBe(1);
@@ -89,10 +142,18 @@ describe('OpenSkyProvider', () => {
 });
 
 describe('provider config', () => {
-  it('defaults to community feeds and skips OpenSky without credentials', () => {
+  it('defaults to the free feeds, with OpenSky anonymous when there are no credentials', () => {
     const { active, skipped } = createProviders({} as never);
-    expect(active.map((p) => p.id)).toEqual(['adsblol', 'airplaneslive']);
-    expect(skipped[0]).toContain('opensky');
+    expect(active.map((p) => p.id)).toEqual(['adsblol', 'opensky']);
+    expect((active[1] as OpenSkyProvider).anonymous).toBe(true);
+    expect(active[1].limits.refillPerSec).toBeCloseTo(400 / 10_800, 6);
+    expect(skipped).toEqual([]);
+  });
+
+  it('uses an OpenSky account when one is configured', () => {
+    const { active } = createProviders({ PROVIDERS: 'opensky', OPENSKY_CLIENT_ID: 'a', OPENSKY_CLIENT_SECRET: 'b' } as never);
+    expect((active[0] as OpenSkyProvider).anonymous).toBe(false);
+    expect(active[0].limits.refillPerSec).toBeCloseTo(4000 / 10_800, 6);
   });
 
   it('switching to a licensed feed is a config change', async () => {

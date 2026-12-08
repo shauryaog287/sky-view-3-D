@@ -8,7 +8,7 @@ export class TokenBucket {
 
   constructor(
     readonly capacity: number,
-    readonly refillPerSec: number,
+    public refillPerSec: number,
     private readonly now: () => number = Date.now,
   ) {
     this.tokens = capacity;
@@ -20,6 +20,12 @@ export class TokenBucket {
     const dt = Math.max(0, t - this.last) / 1000;
     this.last = t;
     this.tokens = Math.min(this.capacity, this.tokens + dt * this.refillPerSec);
+  }
+
+  /** Change the refill rate from now on (tokens already earned are kept). */
+  setRate(refillPerSec: number) {
+    this.refill();
+    this.refillPerSec = Math.max(0, refillPerSec);
   }
 
   get available(): number {

@@ -14,6 +14,7 @@ import type { CameraMode } from '../state/selection';
 import { modelEntry } from '../../shared/aircraftModels';
 import { angleDiff, clamp, norm360 } from '../../shared/geo';
 import { aircraftModelMatrix } from './orientation';
+import type { CockpitView } from './cockpitView';
 
 /** A fixed ground camera (tower / runway end) that tracks an aircraft. Provided by the airport preset system. */
 export interface GroundCamera {
@@ -46,6 +47,8 @@ export class CameraRig {
    * grazing angles, so the scene widens this when photoreal tiles are not active.
    */
   minGroundFovDeg = 10;
+  /** The 3D flight deck for airliners (the scene sets it); without it the cockpit camera is a plain eye point. */
+  cockpitView?: CockpitView;
   private engaged = false;
   private smoothHeading?: number;
   private chaseRange = 0;
@@ -76,6 +79,7 @@ export class CameraRig {
     this.engaged = false;
     this.smoothHeading = undefined;
     this.layer.models?.hidden.clear();
+    if (mode !== 'cockpit') this.cockpitView?.deactivate();
     const f = this.layer.frameOf(hex);
     if (!f) {
       // The aircraft was just added (search result, replay) and has not been drawn yet: start on the next frame.
@@ -142,6 +146,7 @@ export class CameraRig {
     this.target = null;
     this.engaged = false;
     this.layer.models?.hidden.clear();
+    this.cockpitView?.deactivate();
     const camera = this.viewer.camera;
     this.flightSeq++;
     camera.cancelFlight();
@@ -196,7 +201,7 @@ export class CameraRig {
         this.chase(f, dt);
         break;
       case 'cockpit':
-        this.cockpit(f);
+        this.cockpit(f, now);
         break;
       case 'window':
         this.windowSeat(f);
@@ -236,10 +241,12 @@ export class CameraRig {
     this.lastApplied = this.chaseRange;
   }
 
-  private cockpit(f: FrameAircraft) {
+  private cockpit(f: FrameAircraft, now: number) {
     const camera = this.viewer.camera;
     const size = modelEntry(f.a.modelId);
     this.layer.models?.hidden.add(f.a.hex);
+    // Airliners: sit in the 3D flight deck. Otherwise (or while it loads) a plain eye point with the HUD overlay.
+    if (this.cockpitView?.update(f, now)) return;
     aircraftModelMatrix(f.position, f.pose.heading, f.pose.pitch, f.pose.roll, scratchMat);
     // Eye point: near the nose, about one fuselage height above the gear.
     const eye = Matrix4.multiplyByPoint(scratchMat, new Cartesian3(size.length * 0.44, 0, size.length * 0.09 + 1.6), scratchV);

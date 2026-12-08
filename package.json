@@ -31,7 +31,8 @@
     "deploy": "npm run deploy:api && npm run deploy:web",
     "data:airport3d": "tsx scripts/build-airport3d.ts",
     "data:stars": "tsx scripts/build-stars.ts",
-    "models:import": "tsx scripts/import-model.ts"
+    "models:import": "tsx scripts/import-model.ts",
+    "models:cockpit": "blender -b --factory-startup -P scripts/blender/cockpit.py -- public/models/cockpit/airliner.glb"
   },
   "dependencies": {
     "@preact/signals": "2.11.3",

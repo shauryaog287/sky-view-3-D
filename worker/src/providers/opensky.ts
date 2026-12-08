@@ -1,7 +1,7 @@
 import type { AircraftState } from '../../../shared/types';
 import type { BBox } from '../../../shared/geo';
 import { NM_TO_M, M_TO_FT, MS_TO_KT } from '../../../shared/geo';
-import { globalFetch, ProviderError, retryAfterMs, USER_AGENT, type FetchLike, type ProviderAdapter, type ProviderQuery } from './types';
+import { globalFetch, ProviderError, retryAfterMs, USER_AGENT, type FetchLike, type ProviderAdapter, type ProviderQuery, type ProviderQuota } from './types';
 
 const TOKEN_URL = 'https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token';
 const API = 'https://opensky-network.org/api';
@@ -14,8 +14,9 @@ type StateVector = [
 ];
 
 /**
- * OpenSky Network REST API with OAuth2 client-credentials.
- * Credit-based limits: a /states/all call costs 1–4 credits depending on the bbox area (4,000 credits/day by default).
+ * OpenSky Network REST API, with OAuth2 client-credentials when a (free) account is configured, anonymous otherwise.
+ * Credit-based limits: a /states/all call costs 1–4 credits depending on the bbox area. Per day: anonymous 400,
+ * free account 4,000, active feeders 8,000. Non-commercial use only.
  * Supports bbox (great for zoomed-out views) and hex. Callsign search is not offered by the API.
  */
 export class OpenSkyProvider implements ProviderAdapter {
@@ -24,16 +25,20 @@ export class OpenSkyProvider implements ProviderAdapter {
   readonly commercialUseAllowed = false;
   readonly attribution = 'The OpenSky Network, https://opensky-network.org';
   readonly limits: { capacity: number; refillPerSec: number };
+  quota?: ProviderQuota;
   private token?: { value: string; expiresAt: number };
 
+  /** Leave the client id/secret empty for anonymous access (400 credits a day). */
   constructor(
-    private readonly clientId: string,
-    private readonly clientSecret: string,
+    private readonly clientId: string | undefined,
+    private readonly clientSecret: string | undefined,
     private readonly fetchImpl: FetchLike = globalFetch,
-    dailyCredits = 4000,
+    dailyCredits = clientId && clientSecret ? 4000 : 400,
     private readonly now: () => number = Date.now,
   ) {
-    this.limits = { capacity: Math.min(60, dailyCredits / 50), refillPerSec: dailyCredits / 86_400 };
+    // A day's credits over three hours of use, the same policy FlightService paces quotas with; once a response
+    // says how many credits are left, the service slows down from there.
+    this.limits = { capacity: Math.min(60, dailyCredits / 50), refillPerSec: dailyCredits / 10_800 };
   }
 
   supports(kind: ProviderQuery['kind']): boolean {
@@ -47,7 +52,12 @@ export class OpenSkyProvider implements ProviderAdapter {
     return area <= 25 ? 1 : area <= 100 ? 2 : area <= 400 ? 3 : 4;
   }
 
+  get anonymous(): boolean {
+    return !this.clientId || !this.clientSecret;
+  }
+
   private async accessToken(): Promise<string> {
+    if (!this.clientId || !this.clientSecret) throw new ProviderError('opensky has no client credentials');
     if (this.token && this.token.expiresAt - 60_000 > this.now()) return this.token.value;
     const body = new URLSearchParams({ grant_type: 'client_credentials', client_id: this.clientId, client_secret: this.clientSecret });
     const res = await this.fetchImpl(TOKEN_URL, {
@@ -72,15 +82,18 @@ export class OpenSkyProvider implements ProviderAdapter {
       params.set('lamax', b.maxLat.toFixed(3));
       params.set('lomax', b.maxLon.toFixed(3));
     }
-    const token = await this.accessToken();
-    const res = await this.fetchImpl(`${API}/states/all?${params}`, {
-      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'User-Agent': USER_AGENT },
-      signal,
-    });
+    const headers: Record<string, string> = { Accept: 'application/json', 'User-Agent': USER_AGENT };
+    if (!this.anonymous) headers.Authorization = `Bearer ${await this.accessToken()}`;
+    const res = await this.fetchImpl(`${API}/states/all?${params}`, { headers, signal });
     if (res.status === 401) this.token = undefined;
+    const left = parseFloat(res.headers.get('x-rate-limit-remaining') ?? '');
+    // OpenSky does not say when credits come back except on a 429; until then assume the next 00:00 UTC.
+    if (Number.isFinite(left)) this.quota = { remaining: Math.max(0, left), resetAt: nextUtcMidnight(this.now()) };
     if (res.status === 429) {
       const ra = Number(res.headers.get('x-rate-limit-retry-after-seconds'));
-      throw new ProviderError('opensky credits exhausted', 429, Number.isFinite(ra) && ra > 0 ? ra * 1000 : retryAfterMs(res));
+      const wait = Number.isFinite(ra) && ra > 0 ? ra * 1000 : retryAfterMs(res);
+      if (wait !== undefined) this.quota = { remaining: 0, resetAt: this.now() + wait };
+      throw new ProviderError('opensky credits exhausted', 429, wait);
     }
     if (!res.ok) throw new ProviderError(`opensky HTTP ${res.status}`, res.status);
     const j = (await res.json()) as { time: number; states: StateVector[] | null };
@@ -110,6 +123,11 @@ export function parseOpenSkyState(s: StateVector): AircraftState | undefined {
   if (squawk) st.squawk = squawk;
   if (cat !== undefined && CATEGORY[cat]) st.category = CATEGORY[cat];
   return st;
+}
+
+function nextUtcMidnight(now: number): number {
+  const d = new Date(now);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1);
 }
 
 function pointBox(lat: number, lon: number, radiusNm: number): BBox {

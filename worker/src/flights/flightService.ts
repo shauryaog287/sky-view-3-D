@@ -30,12 +30,30 @@ interface BucketEntry {
   lastError?: string;
 }
 
+/** Requests (or credits) kept back from a daily quota for searches and lookups. */
+const QUOTA_RESERVE = 5;
+/**
+ * Spread what is left of a daily quota over this much active use rather than evenly until the reset: people look
+ * at the map for an hour or two, not all day. Each request also lowers the rate, so the quota tapers off instead
+ * of running out.
+ */
+const QUOTA_ACTIVE_WINDOW_MS = 3 * 3600_000;
+/**
+ * Below this many requests per second across all usable providers there is not enough to refresh every fine cell
+ * each few seconds, so the service polls coarse cells instead.
+ */
+const SCARCE_RATE = 0.3;
+
 class ProviderRuntime {
   readonly tokens: TokenBucket;
   blockedUntil = 0;
   failures = 0;
   lastError?: string;
   lastSuccess?: number;
+  /** Running slower than the provider's own rate limit to make a daily quota last. */
+  paced = false;
+  /** The daily quota is used up; blocked until it resets. */
+  exhausted = false;
 
   constructor(
     readonly adapter: ProviderAdapter,
@@ -57,12 +75,39 @@ class ProviderRuntime {
       e.status === 429 ? 5000 : e.status === 401 || e.status === 403 ? 600_000 : e.status === 501 || e.status === 503 ? 60_000 : 1000;
     const backoff = e.retryAfterMs ?? Math.min(60_000, base * 2 ** Math.min(6, this.failures - 1));
     this.blockedUntil = this.now() + backoff;
+    this.pace();
   }
 
   succeed() {
     this.failures = 0;
     this.lastError = undefined;
     this.lastSuccess = this.now();
+    this.pace();
+  }
+
+  /** Match the request rate to the daily quota the provider reports. */
+  pace() {
+    const q = this.adapter.quota;
+    if (!q) return;
+    const now = this.now();
+    const base = this.adapter.limits.refillPerSec;
+    if (q.resetAt <= now) {
+      // The window it describes is over; run at the normal rate until the provider says otherwise.
+      this.tokens.setRate(base);
+      this.paced = this.exhausted = false;
+      return;
+    }
+    this.exhausted = q.remaining <= QUOTA_RESERVE;
+    if (this.exhausted) {
+      this.blockedUntil = Math.max(this.blockedUntil, q.resetAt);
+      this.lastError = 'daily quota used up';
+      this.paced = true;
+      return;
+    }
+    const windowS = Math.max(60, Math.min(q.resetAt - now, QUOTA_ACTIVE_WINDOW_MS) / 1000);
+    const rate = Math.min(base, (q.remaining - QUOTA_RESERVE) / windowS);
+    this.tokens.setRate(rate);
+    this.paced = rate < base * 0.99;
   }
 
   status(): ProviderStatus {
@@ -74,6 +119,9 @@ class ProviderRuntime {
       blockedUntil: this.blockedUntil > now ? this.blockedUntil : undefined,
       lastError: this.lastError,
       lastSuccess: this.lastSuccess,
+      paced: this.paced || undefined,
+      quotaExhausted: this.exhausted || undefined,
+      quotaRemaining: this.adapter.quota?.remaining,
     };
   }
 }
@@ -111,11 +159,28 @@ export class FlightService {
     return this.runtimes.map((r) => r.status());
   }
 
+  /**
+   * True when the providers together allow only a trickle of requests (free daily quotas being paced, or everything
+   * down). Then fewer, bigger cells are polled and the stalest cell is refreshed first, so the quota covers the view.
+   */
+  private quotaLimited(): boolean {
+    const rate = this.runtimes.filter((r) => r.usable('point')).reduce((sum, r) => sum + r.tokens.refillPerSec, 0);
+    return rate < SCARCE_RATE;
+  }
+
   /** Live aircraft for a view. */
   async region(view: BBox): Promise<RegionResponse> {
-    const plan = planBuckets(view);
-    const entries = await Promise.all(plan.buckets.map((b) => this.ensureBucket(b)));
+    const scarce = this.quotaLimited();
+    const plan = planBuckets(view, scarce ? 1 : 0);
+    // Tokens go to whichever bucket asks first, and the asking happens in call order: oldest data first (never
+    // fetched before anything), so the centre cell cannot take every token while the edges go stale.
+    const order = [...plan.buckets].sort((a, b) => (this.cache.get(a.id)?.fetchedAt ?? 0) - (this.cache.get(b.id)?.fetchedAt ?? 0));
+    const byId = new Map(await Promise.all(order.map(async (b) => [b.id, await this.ensureBucket(b)] as const)));
+    const entries = plan.buckets.map((b) => byId.get(b.id) as BucketEntry);
     const now = this.now();
+    // Paced cells refresh every half a minute or more; keep aircraft a little longer so they don't blink out
+    // between refreshes (the client marks such positions as estimated, then stale).
+    const maxAge = scarce ? Math.max(this.maxAge, 150_000) : this.maxAge;
     const margin = 0.25;
     const padded: BBox = {
       minLat: view.minLat - margin,
@@ -126,12 +191,13 @@ export class FlightService {
     const merged = dropStale(
       mergeAircraft(...entries.map((e) => e.aircraft)),
       now,
-      this.maxAge,
+      maxAge,
     ).filter((a) => plan.truncated || inBBox(padded, a.lat, a.lon));
     const stale = entries.some((e) => now - e.fetchedAt > this.ttl * 4);
     const providers = this.providerStatus();
     const allDown = providers.length > 0 && providers.every((p) => !p.ok && p.blockedUntil);
     const neverFetched = entries.length > 0 && entries.every((e) => e.fetchedAt === 0);
+    const quotaGone = allDown && providers.some((p) => p.quotaExhausted);
     return {
       now,
       aircraft: merged,
@@ -139,7 +205,17 @@ export class FlightService {
       truncated: plan.truncated,
       stale,
       providers,
-      notice: allDown || (neverFetched && providers.length === 0) ? 'providers_down' : plan.truncated ? 'zoom_in' : stale ? 'partial' : undefined,
+      notice: quotaGone
+        ? 'quota_exhausted'
+        : allDown || (neverFetched && providers.length === 0)
+          ? 'providers_down'
+          : plan.truncated
+            ? 'zoom_in'
+            : scarce
+              ? 'paced'
+              : stale
+                ? 'partial'
+                : undefined,
     };
   }
 

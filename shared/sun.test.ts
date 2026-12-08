@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { skyTone, solarElevationDeg } from './sun';
+import { hazeLight, skyTone, solarElevationDeg } from './sun';
 
 describe('sun', () => {
   it('Delhi: high at local noon, below the horizon before dawn', () => {
@@ -21,5 +21,18 @@ describe('sun', () => {
     // Continuous at the boundaries.
     expect(skyTone(11.999).brightness).toBeCloseTo(skyTone(12).brightness, 2);
     expect(skyTone(-0.001).brightness).toBeCloseTo(skyTone(0).brightness, 2);
+  });
+
+  it('haze is lit by day and near-black at night, continuously', () => {
+    expect(hazeLight(40)).toBe(1);
+    expect(hazeLight(-30)).toBe(0.05);
+    // Much darker than the map's night floor, so distant ground does not glow after dark.
+    expect(hazeLight(-20)).toBeLessThan(skyTone(-20).brightness / 4);
+    for (const e of [6, 0, -6, -12]) expect(hazeLight(e - 1e-6)).toBeCloseTo(hazeLight(e), 4);
+    let prev = 0;
+    for (let e = -20; e <= 10; e += 0.5) {
+      expect(hazeLight(e)).toBeGreaterThanOrEqual(prev);
+      prev = hazeLight(e);
+    }
   });
 });

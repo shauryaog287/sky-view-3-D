@@ -2,7 +2,7 @@ import { Cartesian3, Math as CesiumMath } from 'cesium';
 import type { AircraftState } from '../../shared/types';
 import { getScene } from '../scene/controller';
 import { aircraftStore, nowMs } from './aircraftStore';
-import { cameraMode, followHex, pinnedHexes, selectedHex, type CameraMode } from './selection';
+import { cameraMode, followHex, pinnedHexes, selectedHex, viewCutAt, type CameraMode } from './selection';
 import { canUseFeature, maxPinned, upsellFor } from './entitlements';
 import { toast } from './store';
 import { ensureFlightInfo } from './flightInfo';
@@ -53,6 +53,9 @@ export function follow(hex: string, mode: Exclude<CameraMode, 'free'>) {
     return;
   }
   selectAircraft(hex);
+  // Instant cuts land the camera somewhere new before its terrain and imagery have loaded: cover that.
+  const cut = mode === 'cockpit' || mode === 'window' || mode === 'tower' || mode === 'runway';
+  if (cut && (followHex.value !== hex || cameraMode.value !== mode)) viewCutAt.value = performance.now();
   followHex.value = hex;
   cameraMode.value = mode;
   scene.cameras.follow(hex, mode, nowMs());

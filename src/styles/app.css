@@ -641,6 +641,10 @@ select {
   color: var(--text);
   font-weight: 650;
 }
+.route-suspect {
+  justify-content: flex-start;
+  color: var(--amber);
+}
 .route-mini {
   margin: 8px 0 0;
   font-size: 13px;
@@ -1529,6 +1533,24 @@ select {
   height: 100%;
   pointer-events: none;
   z-index: 1;
+}
+/* Covers the first frames after an instant camera cut, then fades in to the new view. */
+.view-cut {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background: #05080d;
+  opacity: 1;
+  transition: opacity 0.5s ease-out;
+}
+.view-cut.fade {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .view-cut {
+    transition: none;
+  }
 }
 .hud {
   position: fixed;

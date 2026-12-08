@@ -20,6 +20,17 @@ export interface ProviderAdapter {
   /** Token cost of a query (OpenSky charges more credits for bigger areas). */
   cost(q: ProviderQuery): number;
   fetch(q: ProviderQuery, signal?: AbortSignal): Promise<AircraftState[]>;
+  /**
+   * What is left of a daily quota, as the provider last reported it (in the same units as `cost`). Free feeds cap
+   * requests per day; FlightService paces itself from this so the quota lasts instead of running dry by mid-morning.
+   */
+  readonly quota?: ProviderQuota;
+}
+
+export interface ProviderQuota {
+  remaining: number;
+  /** Epoch ms when the quota window starts over. */
+  resetAt: number;
 }
 
 export class ProviderError extends Error {
@@ -42,6 +53,17 @@ export function retryAfterMs(res: Response): number | undefined {
   if (Number.isFinite(s)) return s * 1000;
   const d = Date.parse(h);
   return Number.isFinite(d) ? Math.max(0, d - Date.now()) : undefined;
+}
+
+/**
+ * Quota from IETF-style rate-limit headers (adsb.lol: `x-ratelimit-remaining: 436`, `x-ratelimit-reset: 61353`, the
+ * reset being seconds from now). Undefined when the response does not carry them.
+ */
+export function rateLimitQuota(res: Response, now = Date.now()): ProviderQuota | undefined {
+  const remaining = parseFloat(res.headers.get('x-ratelimit-remaining') ?? '');
+  const reset = parseFloat(res.headers.get('x-ratelimit-reset') ?? '');
+  if (!Number.isFinite(remaining) || !Number.isFinite(reset)) return undefined;
+  return { remaining: Math.max(0, remaining), resetAt: now + Math.max(0, reset) * 1000 };
 }
 
 export const USER_AGENT = 'SkyView3D/0.1 (+https://github.com/shauryaog287/sky-view-3-D)';

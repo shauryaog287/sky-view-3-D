@@ -1,4 +1,4 @@
-import { Cartesian3, Cartographic, EllipsoidTerrainProvider, ScreenSpaceEventHandler, ScreenSpaceEventType, ShadowMode, type Viewer, type Cartesian2 } from 'cesium';
+import { Cartesian3, Cartographic, EllipsoidTerrainProvider, Math as CesiumMath, ScreenSpaceEventHandler, ScreenSpaceEventType, ShadowMode, type Viewer, type Cartesian2 } from 'cesium';
 import { effect } from '@preact/signals';
 import { createViewer } from './viewer';
 import { BaseLayers } from './baseLayers';
@@ -6,6 +6,7 @@ import { AircraftLayer } from './aircraftLayer';
 import { LiveFeed } from './liveFeed';
 import { ModelPool } from './modelPool';
 import { CameraRig } from './cameras';
+import { CockpitView } from './cockpitView';
 import { GroundHeights } from './ground';
 import { PhaseTracker } from './phaseTracker';
 import { AirportLayer } from './airportLayer';
@@ -78,6 +79,7 @@ export class SceneController {
     this.scope = new PhotorealScope(this.viewer, this.baseLayers, this.ground, this.airport3d);
     this.feed = new LiveFeed(this.viewer);
     this.cameras = new CameraRig(this.viewer, this.aircraft);
+    this.cameras.cockpitView = new CockpitView(this.viewer, aircraftStore, this.phases);
     this.sky = new SkyController(this.viewer, this.baseLayers);
     this.alerts = new AlertMonitor(this.phases);
     // Wind for the runway-in-use guess when no traffic has been seen yet (weather is fetched for the focus point).
@@ -140,12 +142,17 @@ export class SceneController {
       dt = this.lastFrame ? Math.min(0.25, (now - this.lastFrame) / 1000) : 0.016;
       this.lastFrame = now;
       if (this.aircraft.models) this.aircraft.models.silhouettes = cameraMode.value === 'free' || cameraMode.value === 'orbit' || cameraMode.value === 'chase';
+      this.aircraft.immersive = !!followHex.value && (cameraMode.value === 'cockpit' || cameraMode.value === 'window');
       if (this.aircraft.models && now - this.lastNight > 2000) {
         // Navigation lights come on at dusk where the camera is.
         this.lastNight = now;
         const c = this.viewer.camera.positionCartographic;
         const elev = solarElevationDeg((c.latitude * 180) / Math.PI, (c.longitude * 180) / Math.PI, sceneNowMs());
         this.aircraft.models.night = Math.min(1, Math.max(0, (4 - elev) / 8));
+      }
+      if (now - this.lastSseCheck > 500) {
+        this.lastSseCheck = now;
+        this.updateGroundDetail();
       }
       this.aircraft.update(now);
       this.airport3d.update();
@@ -227,7 +234,7 @@ export class SceneController {
     const dpr = window.devicePixelRatio || 1;
     v.useBrowserRecommendedResolution = false;
     v.resolutionScale = (Math.min(dpr, q.maxPixelRatio) / dpr) * q.resolutionScale;
-    v.scene.globe.maximumScreenSpaceError = q.globeSse;
+    v.scene.globe.maximumScreenSpaceError = this.groundDetail ? Math.max(1, q.globeSse * 0.5) : q.globeSse;
     v.scene.postProcessStages.fxaa.enabled = q.fxaa;
     v.targetFrameRate = q.targetFps;
     v.shadows = q.shadows;
@@ -250,6 +257,25 @@ export class SceneController {
   }
 
   private lastNight = 0;
+  private lastSseCheck = 0;
+  private groundDetail = false;
+
+  /**
+   * Low over the ground and looking towards the horizon (runway and tower cameras, the cockpit on approach, a low free
+   * view), the satellite map is seen at a grazing angle and the normal tile detail smears into streaks. Load finer
+   * tiles there; everywhere else keep the quality preset's setting.
+   */
+  private updateGroundDetail() {
+    const camera = this.viewer.camera;
+    const c = camera.positionCartographic;
+    const ground = this.viewer.scene.globe.getHeight(c) ?? 0;
+    const want = c.height - ground < 2500 && camera.pitch > CesiumMath.toRadians(-35);
+    if (want === this.groundDetail) return;
+    this.groundDetail = want;
+    const base = QUALITY[this.qualityLevel].globeSse;
+    this.viewer.scene.globe.maximumScreenSpaceError = want ? Math.max(1, base * 0.5) : base;
+  }
+
   private readonly openTerrain = new OpenTerrain(() => this.phases.airportIndex);
   private terrainOn = false;
 

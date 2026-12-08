@@ -1,4 +1,4 @@
-import { Cartographic, Math as CesiumMath, Rectangle, type Viewer } from 'cesium';
+import { Cartesian2, Cartographic, Math as CesiumMath, Rectangle, type Viewer } from 'cesium';
 import { signal } from '@preact/signals';
 import type { BBox } from '../../shared/geo';
 import { clamp, wrapLon } from '../../shared/geo';
@@ -80,12 +80,18 @@ export class LiveFeed {
     const h = this.cameraHeight();
     const rect = h > 60_000 ? cam.computeViewRectangle(this.viewer.scene.globe.ellipsoid, new Rectangle()) : undefined;
     if (rect) {
-      return {
+      const box = {
         minLat: CesiumMath.toDegrees(rect.south),
         maxLat: CesiumMath.toDegrees(rect.north),
         minLon: CesiumMath.toDegrees(rect.west),
         maxLon: CesiumMath.toDegrees(rect.east),
       };
+      // With the whole globe (or a hemisphere) in view the rectangle is most of the world, and the server polls the
+      // cells nearest its centre, which for the full world is 0°, 0° in the Gulf of Guinea. Poll the region the user
+      // is looking at instead: around the point under the middle of the screen.
+      const lonSpan = box.maxLon >= box.minLon ? box.maxLon - box.minLon : box.maxLon + 360 - box.minLon;
+      if (lonSpan > 70 || box.maxLat - box.minLat > 50) return this.regionAroundScreenCentre() ?? box;
+      return box;
     }
     // Near the ground: a radius around the point the camera is over (enough to see approaching traffic).
     const c = Cartographic.clone(cam.positionCartographic);
@@ -94,6 +100,20 @@ export class LiveFeed {
     const dLon = dLat / Math.max(0.1, Math.cos(c.latitude));
     const lat = CesiumMath.toDegrees(c.latitude);
     const lon = CesiumMath.toDegrees(c.longitude);
+    return { minLat: clamp(lat - dLat, -89, 89), maxLat: clamp(lat + dLat, -89, 89), minLon: wrapLon(lon - dLon), maxLon: wrapLon(lon + dLon) };
+  }
+
+  /** A box of roughly 26° × 26° (at the equator) around the globe point at the centre of the screen. */
+  private regionAroundScreenCentre(): BBox | undefined {
+    const { scene, camera } = this.viewer;
+    const canvas = scene.canvas;
+    const hit = camera.pickEllipsoid(new Cartesian2(canvas.clientWidth / 2, canvas.clientHeight / 2), scene.globe.ellipsoid);
+    const c = hit ? Cartographic.fromCartesian(hit) : camera.positionCartographic;
+    if (!c) return undefined;
+    const lat = CesiumMath.toDegrees(c.latitude);
+    const lon = CesiumMath.toDegrees(c.longitude);
+    const dLat = 13;
+    const dLon = Math.min(40, dLat / Math.max(0.3, Math.cos(c.latitude)));
     return { minLat: clamp(lat - dLat, -89, 89), maxLat: clamp(lat + dLat, -89, 89), minLon: wrapLon(lon - dLon), maxLon: wrapLon(lon + dLon) };
   }
 
@@ -125,7 +145,8 @@ export class LiveFeed {
         truncated: first.truncated,
         stale: first.stale,
         providers: first.providers,
-        notice: first.notice ?? (count === 0 ? 'no_aircraft' : undefined),
+        // "paced" is only a hint; an empty view still says so.
+        notice: count === 0 && (!first.notice || first.notice === 'paced') ? 'no_aircraft' : first.notice,
         lastOk: now,
       };
       this.schedule(zoomedIn ? 3000 : 6000);

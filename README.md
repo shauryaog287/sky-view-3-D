@@ -25,11 +25,13 @@ Raipur, **SKV505** HYD). Every screen works: search, info panel, all cameras, we
 ```bash
 cp worker/.dev.vars.example worker/.dev.vars     # optional keys; empty = feature off
 npm run db:migrate:local                         # local D1 (tracks, alerts, counters)
-npm run dev:api                                  # Worker on http://127.0.0.1:8787 (live adsb.lol data)
+npm run dev:api                                  # Worker on http://127.0.0.1:8787 (live adsb.lol + OpenSky data)
 npm run dev                                      # frontend on http://localhost:5173 (proxies /api → 8787)
 ```
 
 `PROVIDERS=fixture` in `worker/.dev.vars` serves recorded data from the Worker instead (offline development).
+Live data needs no keys, but the free feeds cap requests per day (adsb.lol 500, OpenSky 400 credits); the Worker paces
+itself to what is left. Free keys raise the caps; see [NEEDS_FROM_ME.md](NEEDS_FROM_ME.md) §2 and §10.
 
 ## What's inside
 
@@ -37,12 +39,13 @@ npm run dev                                      # frontend on http://localhost:
 | --- | --- | --- |
 | Feature flags & paywall | `src/config/features.ts` | `canUse(id)` everywhere; `LAUNCH_MODE` (Worker var) = `open` today |
 | Plans (INR) | `src/config/plans.ts` | Pro Monthly ₹149, Pro Yearly ₹1,299 (placeholders) |
-| Live data providers | `worker/src/providers/` | adsb.lol, airplanes.live, OpenSky (OAuth2), commercial stub, fixtures |
-| Shared cache / rate limits | `worker/src/flights/flightService.ts` | grid buckets, 3 s cache, token buckets, 429 backoff, merge by hex |
+| Live data providers | `worker/src/providers/` | adsb.lol (free key optional), OpenSky (anonymous or OAuth2), airplanes.live (paid plan, off by default), commercial stub, fixtures |
+| Shared cache / rate limits | `worker/src/flights/flightService.ts` | grid buckets, 3 s cache, token buckets, 429 backoff, merge by hex; paces free daily quotas from the providers' rate-limit headers |
 | Smooth motion | `src/motion/smoother.ts` | dead reckoning + projective velocity blending (see DECISIONS D-010) |
 | Phase detection | `shared/phase.ts` | ground → takeoff roll → climb → cruise → descent → approach → landing |
 | Runway assignment | `shared/runwayUsage.ts` | lined up → runway in use (learned from traffic) → wind → geometry |
 | Cameras | `src/scene/cameras.ts`, `shared/airportPresets.ts` | chase, orbit, cockpit, tower, runway-end |
+| 3D flight deck | `scripts/blender/cockpit.py` → `public/models/cockpit/airliner.glb`, `src/scene/cockpitView.ts`, `src/scene/cockpitDisplays.ts` | procedural airliner cockpit modelled and light-baked in Blender (`npm run models:cockpit`), live PFD / ND / ECAM / MCDU / FCU drawn from the flight, sidesticks or yokes by type, day / night lighting; drag or arrows to look, wheel / pinch to zoom |
 | Base layers | `src/scene/baseLayers.ts`, `src/scene/photorealScope.ts` | Google 3D Tiles (default: only at airports, flat 2D satellite map around) → Cesium ion → satellite → offline globe, with session caps |
 | Weather & sky | `src/scene/sky.ts`, `worker/src/routes/weather.ts` | sun tint, visibility fog, layered clouds by height and kind from METAR / Open-Meteo, a cloud sea to the horizon and sunrise / sunset sky (`src/scene/cloudDeck.ts`), real star field (`src/scene/stars.ts`, `npm run data:stars`) |
 | Replay | `src/motion/hermite.ts`, `src/scene/replay.ts` | 60 min from D1 track points |

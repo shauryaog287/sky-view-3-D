@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { aircraftStore, nowMs } from '../state/aircraftStore';
-import { cameraMode, followHex, uiTick } from '../state/selection';
+import { cameraMode, cockpit3d, followHex, uiTick, viewCutAt } from '../state/selection';
+import { getScene } from '../scene/controller';
 import { solarElevationDeg } from '../../shared/sun';
 import { sceneNowMs } from '../scene/sceneTime';
 
@@ -135,7 +136,8 @@ export function WindowSeatFrame() {
 /** Pilot's-eye HUD: ground speed, altitude, heading tape and climb rate, in head-up-display green. */
 export function CockpitHud() {
   uiTick.value;
-  if (cameraMode.value !== 'cockpit' || !followHex.value) return null;
+  // The 3D flight deck has real instruments; this overlay is for aircraft without one (and while it loads).
+  if (cameraMode.value !== 'cockpit' || !followHex.value || cockpit3d.value) return null;
   const f = followedPose();
   if (!f) return null;
   const { pose, state } = f;
@@ -204,4 +206,58 @@ export function CockpitHud() {
       </div>
     </div>
   );
+}
+
+/**
+ * Covers an instant camera cut (cockpit, window, tower, runway) until the new view's ground has loaded, then fades in,
+ * so the first frames of black globe and blurry low-detail tiles are never seen.
+ */
+export function ViewCut() {
+  const at = viewCutAt.value;
+  const [state, setState] = useState<'off' | 'on' | 'fade'>('off');
+  useEffect(() => {
+    if (!at) return;
+    setState('on');
+    let raf = 0;
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      cancelAnimationFrame(raf);
+      setState('fade');
+    };
+    // A moving camera never reaches "all tiles loaded", so wait until only a handful of tiles are still queued.
+    const s = getScene();
+    let queued = Infinity;
+    const unlisten = s?.viewer.scene.globe.tileLoadProgressEvent.addEventListener((n: number) => (queued = n));
+    const loaded = () => {
+      if (!s) return true;
+      const g = s.baseLayers.googleTileset;
+      const globe = s.viewer.scene.globe.tilesLoaded || queued <= 8;
+      return globe && (!g || !g.show || g.tilesLoaded);
+    };
+    const tick = () => {
+      const t = performance.now() - at;
+      if ((t > 250 && loaded()) || t > 1400) return finish();
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    // Timers still run when frames are throttled (background tab): never leave the cover up.
+    const cap = setTimeout(finish, 1500);
+    const off = setTimeout(() => setState('off'), 1500 + 600);
+    return () => {
+      done = true;
+      unlisten?.();
+      cancelAnimationFrame(raf);
+      clearTimeout(cap);
+      clearTimeout(off);
+    };
+  }, [at]);
+  useEffect(() => {
+    if (state !== 'fade') return;
+    const t = setTimeout(() => setState('off'), 520);
+    return () => clearTimeout(t);
+  }, [state]);
+  if (state === 'off') return null;
+  return <div class={`view-cut${state === 'fade' ? ' fade' : ''}`} aria-hidden="true" />;
 }

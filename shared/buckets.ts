@@ -67,10 +67,14 @@ export interface BucketPlan {
   truncated: boolean;
 }
 
-/** Choose the buckets to poll for a view. Prefers fine cells; falls back to coarse; truncates to nearest centre. */
-export function planBuckets(view: BBox): BucketPlan {
+/**
+ * Choose the buckets to poll for a view. Prefers fine cells; falls back to coarse; truncates to nearest centre.
+ * `minLevel` 1 goes straight to coarse cells: one request then covers nine fine cells, which is what a tight daily
+ * quota needs.
+ */
+export function planBuckets(view: BBox, minLevel: 0 | 1 = 0): BucketPlan {
   const center = bboxCenter(view);
-  for (const level of [0, 1] as const) {
+  for (const level of minLevel === 1 ? ([1] as const) : ([0, 1] as const)) {
     const { size, maxCells } = BUCKET_LEVELS[level];
     const cells = cellsFor(view, size);
     if (cells.length <= maxCells || level === 1) {

@@ -12,7 +12,7 @@ import {
 } from 'cesium';
 import type { WeatherInfo } from '../../shared/types';
 import { destinationPoint, FT_TO_M, clamp } from '../../shared/geo';
-import { skyTone, solarElevationDeg } from '../../shared/sun';
+import { hazeLight, skyTone, solarElevationDeg } from '../../shared/sun';
 import { CLOUD_SHAPES, COVER_FRACTION, DECK_COVERAGE, DECK_STYLES, cloudLayersFrom, cloudLight, deckLight, horizonDipDeg, type CloudKind } from '../../shared/clouds';
 import { CloudDeck, type DeckLayer } from './cloudDeck';
 import type { BaseLayers } from './baseLayers';
@@ -58,7 +58,8 @@ export class SkyController {
   private maxClouds = 60;
   private fogAllowed = true;
   private effects = true;
-  private brightness = 1;
+  /** Daylight left in the haze (1 by day, ~0.05 on a moonless night), from the sun's elevation at the camera. */
+  private hazeLight = 1;
   /** Height (m) and shade of each cloud, in collection order, for relighting. */
   private cloudMeta: { heightM: number; shade: number }[] = [];
   /** Ground height (m, ellipsoid) under the focus point; set by the scene. */
@@ -143,7 +144,7 @@ export class SkyController {
       this.lastTone = now;
       const elev = solarElevationDeg(CesiumMath.toDegrees(cam.latitude), CesiumMath.toDegrees(cam.longitude), sceneNowMs());
       const tone = skyTone(elev);
-      this.brightness = tone.brightness;
+      this.hazeLight = hazeLight(elev);
       this.base.setTileTone(tone.brightness, tone.tint);
       this.tintFog();
       this.lightClouds(elev);
@@ -167,12 +168,15 @@ export class SkyController {
     this.deck.update(now);
   }
 
-  /** Fog gets darker at night (it scatters whatever light there is). */
+  /**
+   * Fog gets darker at night: it only scatters whatever light there is, so after dark distant ground fades into a
+   * near-black, faintly blue murk (the map's own night floor is kept brighter so maps stay readable).
+   */
   private tintFog() {
-    const k = clamp(this.brightness, 0.08, 1);
+    const k = this.hazeLight;
     this.fogColor.red = this.fogBase.red * k;
     this.fogColor.green = this.fogBase.green * k;
-    this.fogColor.blue = this.fogBase.blue * (k * 0.9 + 0.1);
+    this.fogColor.blue = this.fogBase.blue * k * 0.9 + 0.035 * (1 - k);
   }
 
   /** Light every cloud by the sun as seen from its own height (high cloud catches the sun after sunset). */

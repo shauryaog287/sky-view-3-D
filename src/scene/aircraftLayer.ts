@@ -45,6 +45,14 @@ const COLOR_GROUND = Color.fromCssColorString('#a9b9cc');
 const COLOR_SELECTED = Color.fromCssColorString('#39d0ff');
 const COLOR_EMERGENCY = Color.fromCssColorString('#ff5c6c');
 const SCRATCH_COLOR = new Color();
+/** Map views: icons stay legible from orbit to the ramp and draw over terrain. */
+const SCALE_MAP = new NearFarScalar(2.0e3, 1.15, 6.0e6, 0.45);
+/**
+ * Seen from a seat (cockpit, cabin window): other traffic is a small speck that the airframe and the ground can hide,
+ * shrinking with distance and gone past ~120 km, as aircraft are to the eye. Nearby ones are 3D models anyway.
+ */
+const SCALE_SEAT = new NearFarScalar(1.5e3, 0.5, 4.0e4, 0.11);
+const FADE_SEAT = new NearFarScalar(2.5e4, 1.0, 1.2e5, 0.0);
 
 /**
  * Renders every live aircraft. Far aircraft are billboards (cheap); the nearest N become glTF models via ModelPool.
@@ -61,6 +69,9 @@ export class AircraftLayer {
   heightFn: HeightFn = (_a, p) => (p.altFt === null ? 0 : p.altFt * FT_TO_M);
   models?: ModelPool;
   labelsForNearby = true;
+  /** True in the seat views (cockpit, cabin window): traffic drawn as the eye sees it, without map labels. */
+  immersive = false;
+  private appliedImmersive = false;
 
   constructor(
     private readonly viewer: Viewer,
@@ -98,15 +109,26 @@ export class AircraftLayer {
         scale: ICON_SCALE[a.modelClass],
         alignedAxis: Cartesian3.UNIT_Z,
         color: COLOR_NORMAL,
-        scaleByDistance: new NearFarScalar(2.0e3, 1.15, 6.0e6, 0.45),
-        disableDepthTestDistance: Number.POSITIVE_INFINITY,
         id: { hex: a.hex },
       });
+      this.styleBillboard(bb);
       this.visuals.set(a.hex, { bb });
     }
   }
 
+  private styleBillboard(bb: Billboard) {
+    const seat = this.immersive;
+    bb.scaleByDistance = seat ? SCALE_SEAT : SCALE_MAP;
+    // undefined turns the fade off (allowed at runtime; the typings only list the scalar).
+    bb.translucencyByDistance = (seat ? FADE_SEAT : undefined) as NearFarScalar;
+    bb.disableDepthTestDistance = seat ? 0 : Number.POSITIVE_INFINITY;
+  }
+
   update(now: number) {
+    if (this.appliedImmersive !== this.immersive) {
+      this.appliedImmersive = this.immersive;
+      for (const v of this.visuals.values()) this.styleBillboard(v.bb);
+    }
     this.sync();
     const camPos = this.viewer.camera.positionWC;
     const list: FrameAircraft[] = [];
@@ -151,7 +173,8 @@ export class AircraftLayer {
       if (v.label) v.label.show = false;
       return;
     }
-    const want = isSel || (this.labelsForNearby && f.dist < 60_000 && total < 150) || (this.labelsForNearby && f.dist < 400_000 && total < 25);
+    const nearby = this.labelsForNearby && !this.immersive;
+    const want = isSel || (nearby && f.dist < 60_000 && total < 150) || (nearby && f.dist < 400_000 && total < 25);
     if (!want) {
       if (v.label) v.label.show = false;
       return;

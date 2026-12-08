@@ -3,7 +3,7 @@ import { LayerBadge, Toasts, WebglErrorScreen } from './ui/StatusBanner';
 import { FeedBanner, FlightCount } from './ui/FeedBanner';
 import { InfoPanel } from './ui/InfoPanel';
 import { ViewDock } from './ui/ViewDock';
-import { CockpitHud, WindowSeatFrame } from './ui/ViewOverlays';
+import { CockpitHud, ViewCut, WindowSeatFrame } from './ui/ViewOverlays';
 import { SearchBox } from './ui/SearchBox';
 import { PinnedBar } from './ui/PinnedBar';
 import { SettingsSheet } from './ui/SettingsSheet';
@@ -34,6 +34,7 @@ export function App() {
       <FeedBanner />
       <WindowSeatFrame />
       <CockpitHud />
+      <ViewCut />
       {/* Phones stack the view dock above the flight sheet; wider screens place each on its own. */}
       <div class="hud-bottom">
         <ViewDock />

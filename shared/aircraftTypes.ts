@@ -59,6 +59,18 @@ function fromCategory(cat?: string): ModelClass | undefined {
   }
 }
 
+/** Placeholder designators feeds give transponders that are not aircraft (tower beacons, ground stations, vehicles). */
+const NOT_AIRCRAFT_TYPES = new Set(['TWR', 'GND', 'GRND', 'SERV', 'EMER', 'VEH', 'CAR', 'TRUCK', 'BUS', 'FUEL']);
+
+/**
+ * True for transponders that are not aircraft: airport vehicles and fixed obstacles (ADS-B emitter categories C1–C7)
+ * and the placeholder types some feeds use for beacons and vehicles. Flight trackers leave these off the map.
+ */
+export function isNonAircraft(s: { type?: string; category?: string }): boolean {
+  if (s.category && /^C[1-7]$/i.test(s.category)) return true;
+  return !!s.type && NOT_AIRCRAFT_TYPES.has(s.type.toUpperCase());
+}
+
 export function modelClassFor(type?: string, category?: string): ModelClass {
   if (type) {
     const t = type.toUpperCase();

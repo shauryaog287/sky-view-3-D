@@ -204,6 +204,8 @@ interface RouteProgress {
   togoKm?: number;
   /** Minutes left at the current ground speed. */
   etaMin?: number;
+  /** The aircraft is far off this route: callsign-based schedule data that is stale or reused for another flight. */
+  suspect?: boolean;
 }
 
 function code(ap?: AirportRef) {
@@ -226,7 +228,8 @@ function routeProgress(info: FlightInfo | undefined, pose: Pose, gsKt: number | 
   const flown = gcKm(o.lat, o.lon, pose.lat, pose.lon);
   const togo = gcKm(pose.lat, pose.lon, d.lat, d.lon);
   const total = gcKm(o.lat, o.lon, d.lat, d.lon);
-  if (total < 20 || flown + togo > total * 1.6) return out; // positions far off the route: the route is probably wrong
+  if (total < 20) return out;
+  if (flown + togo > total * 1.6) return { ...out, suspect: true }; // far off the route: the route is probably wrong
   out.progress = Math.max(0, Math.min(1, flown / (flown + togo)));
   out.togoKm = togo;
   if (gsKt && gsKt > 60 && togo > 5) out.etaMin = (togo / (gsKt * 1.852)) * 60;
@@ -264,6 +267,11 @@ function Route({ info, loading, route }: { info?: FlightInfo; loading: boolean; 
           <IconPlane size={16} />
         </span>
       </div>
+      {route.suspect && (
+        <div class="route-meta route-suspect" title="Routes come from published schedules by callsign; this aircraft is nowhere near the line between these airports">
+          Unverified: this aircraft isn't on this route
+        </div>
+      )}
       {route.togoKm !== undefined && (
         <div class="route-meta">
           <span>

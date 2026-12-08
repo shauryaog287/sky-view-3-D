@@ -12,6 +12,7 @@ function ac(hex: string, o: Partial<AircraftState> = {}): AircraftState {
 
 class FakeProvider implements ProviderAdapter {
   calls: ProviderQuery[] = [];
+  quota?: { remaining: number; resetAt: number };
   readonly label: string;
   readonly commercialUseAllowed = false;
   readonly attribution = 'test';
@@ -124,6 +125,80 @@ describe('FlightService', () => {
     const r = await svc.region(DEL_VIEW);
     expect(r.aircraft).toEqual([]);
     expect(r.notice).toBe('providers_down');
+  });
+
+  it('paces itself to a daily quota and polls fewer, bigger cells', async () => {
+    // 113 left, reset in 10 h: (113 − 5 reserve) spread over the 3 h active window = 0.01 requests/s.
+    const p: FakeProvider = new FakeProvider(
+      'adsblol',
+      () => {
+        p.quota = { remaining: 113, resetAt: 1_000_000 + 10 * 3600_000 };
+        return [ac('ffffff', { posTs: 1_000_000 })];
+      },
+      { capacity: 3, refillPerSec: 0.8 },
+    );
+    const { svc, clock } = setup([p]);
+    const first = await svc.region(DEL_VIEW);
+    expect(first.buckets[0].id).toMatch(/^L0:/);
+    expect(svc.providerStatus()[0]).toMatchObject({ ok: true, paced: true, quotaRemaining: 113 });
+    clock.t += 4000;
+    const second = await svc.region(DEL_VIEW);
+    expect(second.buckets.map((b) => b.id)).toEqual([expect.stringMatching(/^L1:/)]);
+    expect(second.notice).toBe('paced');
+    expect(second.stale).toBe(false);
+    clock.t += 4000;
+    await svc.region(DEL_VIEW); // the last of the burst allowance
+    const spent = p.calls.length;
+    expect(spent).toBe(3);
+    clock.t += 4000;
+    await svc.region(DEL_VIEW);
+    clock.t += 50_000;
+    await svc.region(DEL_VIEW);
+    expect(p.calls.length).toBe(spent); // ~100 s per request now
+    clock.t += 60_000;
+    await svc.region(DEL_VIEW);
+    expect(p.calls.length).toBe(spent + 1);
+  });
+
+  it('refreshes the stalest cell first when the quota is tight', async () => {
+    const p: FakeProvider = new FakeProvider(
+      'adsblol',
+      () => {
+        p.quota = { remaining: 113, resetAt: 1_000_000 + 10 * 3600_000 };
+        return [];
+      },
+      { capacity: 3, refillPerSec: 0.8 },
+    );
+    const { svc, clock } = setup([p]);
+    const view = { minLat: 29.5, maxLat: 30.5, minLon: 77, maxLon: 77.5 }; // straddles two coarse cells
+    await svc.region(view);
+    clock.t += 4000;
+    const r = await svc.region(view);
+    expect(r.buckets).toHaveLength(2);
+    const firstCell = p.calls.at(-1)!;
+    clock.t += 100_000; // one more token
+    await svc.region(view);
+    const secondCell = p.calls.at(-1)!;
+    expect(p.calls).toHaveLength(4);
+    expect(secondCell).not.toEqual(firstCell); // the never-fetched cell, not the centre one again
+  });
+
+  it('stops at the reserve and says when the quota is used up', async () => {
+    const resetAt = 1_000_000 + 5 * 3600_000;
+    const p: FakeProvider = new FakeProvider('adsblol', () => {
+      p.quota = { remaining: 4, resetAt };
+      return [ac('abcabc', { posTs: 1_000_000 })];
+    });
+    const { svc, clock } = setup([p]);
+    await svc.region(DEL_VIEW);
+    expect(svc.providerStatus()[0]).toMatchObject({ ok: false, quotaExhausted: true, blockedUntil: resetAt });
+    clock.t += 10_000;
+    const r = await svc.region(DEL_VIEW);
+    expect(p.calls).toHaveLength(1);
+    expect(r.notice).toBe('quota_exhausted');
+    clock.t = resetAt + 1;
+    await svc.region(DEL_VIEW);
+    expect(p.calls).toHaveLength(2);
   });
 
   it('flags zoomed-out views as truncated', async () => {

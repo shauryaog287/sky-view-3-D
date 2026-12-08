@@ -7,7 +7,7 @@ export interface Env {
   // ── Plain vars (wrangler.toml [vars]) ──
   LAUNCH_MODE?: string; // "open" | "freemium"
   FEATURE_TIERS?: string; // JSON overrides: {"replay":"free"}
-  PROVIDERS?: string; // e.g. "adsblol,airplaneslive,opensky" | "fixture" | "commercial"
+  PROVIDERS?: string; // e.g. "adsblol,opensky" | "fixture" | "commercial" ("airplaneslive" needs a paid plan)
   CACHE_TTL_MS?: string;
   ALLOWED_ORIGINS?: string; // comma separated; "*" for any (dev only)
   TILES_SESSIONS_PER_USER_DAY?: string;
@@ -30,6 +30,8 @@ export interface Env {
   OVERPASS_URLS?: string; // comma-separated Overpass API endpoints for 3D airport scenery
 
   // ── Secrets ──
+  /** Free adsb.lol key (x-api-key): 1,000 requests/day instead of 500, or 7,200/day for feeders. */
+  ADSBLOL_API_KEY?: string;
   OPENSKY_CLIENT_ID?: string;
   OPENSKY_CLIENT_SECRET?: string;
   COMMERCIAL_API_KEY?: string;

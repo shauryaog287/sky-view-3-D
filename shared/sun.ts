@@ -36,3 +36,12 @@ export function skyTone(elevDeg: number): SkyTone {
   }
   return { brightness: 0.3, tint: [0.6, 0.67, 0.92], phase: 'night' };
 }
+
+/** Share of daylight scattered by haze for a solar elevation: full by day, falling through twilight to ~5 % at night. */
+export function hazeLight(elevDeg: number): number {
+  if (elevDeg >= 6) return 1;
+  if (elevDeg >= 0) return 0.75 + 0.25 * (elevDeg / 6);
+  if (elevDeg >= -6) return 0.25 + 0.5 * ((elevDeg + 6) / 6);
+  if (elevDeg >= -12) return 0.05 + 0.2 * ((elevDeg + 12) / 6);
+  return 0.05;
+}

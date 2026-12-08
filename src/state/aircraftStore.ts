@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals';
 import type { AircraftState } from '../../shared/types';
 import { MotionTrack } from '../motion/smoother';
-import { modelClassFor, type ModelClass } from '../../shared/aircraftTypes';
+import { isNonAircraft, modelClassFor, type ModelClass } from '../../shared/aircraftTypes';
 import { modelIdFor } from '../../shared/aircraftModels';
 import { airlineFromCallsign } from '../../shared/airlines';
 
@@ -45,6 +45,8 @@ export class AircraftStore {
   ingest(list: AircraftState[], now = performance.timeOrigin + performance.now()) {
     let changed = false;
     for (const s of list) {
+      // Airport vehicles, beacons and towers transmit too; they are not flights.
+      if (isNonAircraft(s)) continue;
       let a = this.map.get(s.hex);
       const fixT = Math.min(this.toClient(s.posTs), now);
       if (!a) {

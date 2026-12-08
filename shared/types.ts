@@ -48,9 +48,15 @@ export interface ProviderStatus {
   blockedUntil?: number;
   lastError?: string;
   lastSuccess?: number;
+  /** Polled slower than its rate limit so a free daily quota lasts. */
+  paced?: boolean;
+  /** Today's free quota is used up (blockedUntil is when it resets). */
+  quotaExhausted?: boolean;
+  /** Requests (adsb.lol) or credits (OpenSky) left today, as the provider last said. */
+  quotaRemaining?: number;
 }
 
-export type RegionNotice = 'zoom_in' | 'providers_down' | 'partial';
+export type RegionNotice = 'zoom_in' | 'providers_down' | 'partial' | 'paced' | 'quota_exhausted';
 
 export interface RegionBucketInfo {
   id: string;

@@ -10,10 +10,10 @@ public values go in `.env.local` (frontend) or `worker/wrangler.toml` `[vars]`.
 | # | Item | Needed for | Priority |
 | --- | --- | --- | --- |
 | 1 | Cloudflare account, D1 database, Pages project | Deploying anything | **Now** |
-| 2 | Email airplanes.live for API access | More live coverage | Now (5 min) |
+| 2 | Free adsb.lol API key (airplanes.live is now paid) | Twice the free live-data quota | Now (2 min) |
 | 3 | Google Maps Platform key (Map Tiles API) + quota | Photorealistic 3D airports | Now |
 | 4 | Cesium ion token | Better fallback terrain/imagery | Now |
-| 10 | OpenSky account (OAuth client) | More coverage, zoomed-out views | Now |
+| 10 | OpenSky account (OAuth client) | 10× the anonymous OpenSky credits | Now |
 | 6 | VAPID keys (`npm run vapid:generate`) | Alerts while the app is closed | Now (2 min) |
 | 7 | Supabase project + Google OAuth client | Sign-in, saved subscriptions | Before testing accounts |
 | 8 | Razorpay account — **test mode** | Testing subscriptions | Before testing payments |
@@ -43,11 +43,16 @@ public values go in `.env.local` (frontend) or `worker/wrangler.toml` `[vars]`.
    plus *Cloudflare Pages: Edit* and *D1: Edit*), then add repository secrets `CLOUDFLARE_API_TOKEN`,
    `CLOUDFLARE_ACCOUNT_ID` and variable `VITE_API_BASE`.
 
-## 2. airplanes.live access (optional, improves coverage)
-- Their API now answers `403 Please contact us…` to unregistered clients. Email **contact@airplanes.live** with: a link
-  to the app/repo, a description ("non-commercial live 3D flight viewer, server-side polling ~1 req/s via Cloudflare
-  Workers, User-Agent `SkyView3D/0.1`"), and expected volume. Nothing to configure afterwards — it is already in
-  `PROVIDERS`.
+## 2. adsb.lol key (free) — airplanes.live is now paid
+- Live data works with no keys at all. Without a key adsb.lol allows **500 requests a day per IP**; the Worker reads
+  the `x-ratelimit-remaining` / `x-ratelimit-reset` headers and paces itself to what is left (spread over about three
+  hours of use, tapering after that), polling fewer and bigger map cells, so the map keeps updating instead of
+  being cut off. Anonymous OpenSky (400 credits a day) is used alongside it.
+- A free key raises the limit: request one at https://www.adsb.lol/mmb (1,000 requests/day), or feed the network
+  with a receiver (7,200/day). Put it in `ADSBLOL_API_KEY` — `worker/.dev.vars` locally,
+  `npx wrangler secret put ADSBLOL_API_KEY --config worker/wrangler.toml` in production.
+- airplanes.live no longer has a free API: plans start at $25/month (https://airplanes.live/api-plans/) and the API
+  answers 403 without one. It is no longer in the default `PROVIDERS`; add `airplaneslive` back only with a plan.
 
 ## 3. Google Photorealistic 3D Tiles (optional, the "wow" layer)
 1. Go to https://console.cloud.google.com/ → create a project (e.g. `skyview-3d`) → **Billing**: attach a billing
@@ -127,6 +132,7 @@ public values go in `.env.local` (frontend) or `worker/wrangler.toml` `[vars]`.
 - PostHog instead: `VITE_ANALYTICS=posthog`, `VITE_POSTHOG_KEY=phc_...`, `VITE_POSTHOG_HOST=https://eu.i.posthog.com`.
 
 ## 10. OpenSky Network (optional, more coverage)
+Without an account the Worker uses OpenSky anonymously (400 credits a day). A free account gives 4,000:
 1. Register at https://opensky-network.org/ (free account).
 2. Account page → **API Client** → create a client → you get a `client_id` and `client_secret` (OAuth2 client
    credentials; basic auth is no longer accepted).
