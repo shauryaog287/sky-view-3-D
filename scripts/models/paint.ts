@@ -9,8 +9,9 @@ export interface SurfacePoint {
   x: number;
   y: number;
   z: number;
-  /** Profile at this z: vertical half-height, centre height, half-width. */
+  /** Profile at this z: lower and upper half-heights, height of the widest line, half-width. */
   r: number;
+  rt: number;
   yc: number;
   hw: number;
   /** Angle around the section (0 = +X / left side, π/2 = top). */
@@ -20,22 +21,23 @@ export interface SurfacePoint {
 /** Returns a colour for the point, or undefined to fall through to the next layer. */
 export type Layer = (p: SurfacePoint) => RGB | undefined;
 
-export function profileAt(st: Station[], z: number): { r: number; yc: number; hw: number } {
-  if (z <= st[0][0]) return { r: st[0][1], yc: st[0][2] ?? 0, hw: st[0][1] * (st[0][3] ?? 1) };
+export function profileAt(st: Station[], z: number): { r: number; rt: number; yc: number; hw: number } {
+  if (z <= st[0][0]) return { r: st[0][1], rt: st[0][4] ?? st[0][1], yc: st[0][2] ?? 0, hw: st[0][1] * (st[0][3] ?? 1) };
   for (let i = 0; i < st.length - 1; i++) {
     const a = st[i];
     const b = st[i + 1];
     if (z <= b[0]) {
       const t = b[0] === a[0] ? 0 : (z - a[0]) / (b[0] - a[0]);
       const r = a[1] + (b[1] - a[1]) * t;
+      const rt = (a[4] ?? a[1]) + ((b[4] ?? b[1]) - (a[4] ?? a[1])) * t;
       const yc = (a[2] ?? 0) + ((b[2] ?? 0) - (a[2] ?? 0)) * t;
       const hwA = a[1] * (a[3] ?? 1);
       const hwB = b[1] * (b[3] ?? 1);
-      return { r, yc, hw: hwA + (hwB - hwA) * t };
+      return { r, rt, yc, hw: hwA + (hwB - hwA) * t };
     }
   }
   const l = st[st.length - 1];
-  return { r: l[1], yc: l[2] ?? 0, hw: l[1] * (l[3] ?? 1) };
+  return { r: l[1], rt: l[4] ?? l[1], yc: l[2] ?? 0, hw: l[1] * (l[3] ?? 1) };
 }
 
 /**
@@ -51,7 +53,7 @@ export function paintLathe(w: number, h: number, st: Station[], uZ0: number, uZ1
     angCos[j] = Math.cos(a);
     angSin[j] = Math.sin(a);
   }
-  const p: SurfacePoint = { x: 0, y: 0, z: 0, r: 0, yc: 0, hw: 0, ang: 0 };
+  const p: SurfacePoint = { x: 0, y: 0, z: 0, r: 0, rt: 0, yc: 0, hw: 0, ang: 0 };
   const acc = [0, 0, 0];
   for (let x = 0; x < w; x++) {
     const profiles = [];
@@ -67,10 +69,11 @@ export function paintLathe(w: number, h: number, st: Station[], uZ0: number, uZ1
           const j = y * ss + sy;
           p.z = pr.z;
           p.r = pr.r;
+          p.rt = pr.rt;
           p.yc = pr.yc;
           p.hw = pr.hw;
           p.x = angCos[j] * pr.hw;
-          p.y = pr.yc + angSin[j] * pr.r;
+          p.y = pr.yc + angSin[j] * (angSin[j] > 0 ? pr.rt : pr.r);
           p.ang = ((j + 0.5) / (h * ss)) * Math.PI * 2;
           let c: RGB | undefined;
           for (const layer of layers) {

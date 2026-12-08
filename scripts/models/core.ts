@@ -27,8 +27,12 @@ export interface Part {
   indices: number[];
 }
 
-/** Lathe station: [z, radius (vertical half-height), y of the centre, x scale (half-width / radius)]. */
-export type Station = [number, number, number?, number?];
+/**
+ * Lathe station: [z, radius (lower half-height), y of the widest line, x scale (half-width / radius), upper
+ * half-height (default: the radius)]. A section is two half-ellipses meeting at the widest line, so a crown that bends
+ * (windscreen, upper deck) only bends the top of the section and leaves the sides smooth.
+ */
+export type Station = [number, number, number?, number?, number?];
 
 export class Builder {
   /** Parts keyed by `${group}|${material}`; each group becomes a named glTF node (e.g. "gear" can be hidden). */
@@ -133,7 +137,7 @@ export class Builder {
     const ring = segments + 1;
     const flip = o.inside ? -1 : 1;
     for (let i = 0; i < stations.length; i++) {
-      const [z, r, yc = 0, xs = 1] = stations[i];
+      const [z, r, yc = 0, xs = 1, rt = r] = stations[i];
       // Slope of the radius gives the normal's z component (smooth nose/tail shading).
       const prev = stations[Math.max(0, i - 1)];
       const next = stations[Math.min(stations.length - 1, i + 1)];
@@ -141,12 +145,13 @@ export class Builder {
       const slope = Math.abs(dz) < 1e-6 ? 0 : -(next[1] - prev[1]) / dz;
       for (let s = 0; s <= segments; s++) {
         const a = (s / segments) * Math.PI * 2;
+        const up = Math.sin(a) > 0 ? rt : r;
         const nx = Math.cos(a) / Math.max(xs, 1e-3);
-        const ny = Math.sin(a);
+        const ny = Math.sin(a) * (r / Math.max(up, 1e-6));
         const len = Math.hypot(nx, ny, slope) || 1;
         this.vert(
           p,
-          [offset[0] + Math.cos(a) * r * xs, offset[1] + yc + Math.sin(a) * r, offset[2] + z],
+          [offset[0] + Math.cos(a) * r * xs, offset[1] + yc + Math.sin(a) * up, offset[2] + z],
           [(flip * nx) / len, (flip * ny) / len, (flip * slope) / len],
           [(z - uZ0) / (uZ1 - uZ0 || 1), s / segments],
           o.livery ?? 0,

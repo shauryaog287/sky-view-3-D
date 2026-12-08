@@ -228,7 +228,7 @@ export interface Built {
 
 // ── Builder ─────────────────────────────────────────────────────────────────
 
-export function buildAirliner(s: AirlinerSpec, texW = 2048, texH = 1024): Built {
+export function buildAirliner(s: AirlinerSpec, texW = 4096, texH = 1024): Built {
   const b = new Builder();
   const L = s.L;
   const R = s.R;
@@ -243,9 +243,13 @@ export function buildAirliner(s: AirlinerSpec, texW = 2048, texH = 1024): Built 
   const segs = R > 2.4 ? 48 : R > 1.2 ? 40 : 28;
 
   // Fuselage profile → lathe stations.
-  const st = (z: number, top: number, bot: number, hw: number): Station => {
-    const r = Math.max((top - bot) / 2, 0);
-    return [z, r, yc + (top + bot) / 2, r > 1e-4 ? hw / r : 1];
+  // `side` is the crown height the sides follow (default: the crown itself). The widest line sits halfway between it
+  // and the keel; the real crown only changes the upper half, so a windscreen break or upper deck leaves the sides
+  // smooth (a single ellipse moved its whole outline with the crown and left a hollow under the windscreen).
+  const st = (z: number, top: number, bot: number, hw: number, side = top): Station => {
+    const r = Math.max((side - bot) / 2, 0);
+    const mid = (side + bot) / 2;
+    return [z, r, yc + mid, r > 1e-4 ? hw / r : 1, Math.max(top - mid, 0)];
   };
   const tipR = 0.09 * R;
   const stations: Station[] = [];
@@ -265,7 +269,7 @@ export function buildAirliner(s: AirlinerSpec, texW = 2048, texH = 1024): Built 
   if (hp) {
     for (const k of [0, 0.2, 0.4, 0.6, 0.8, 1]) {
       const dn = hp.to - fair * k;
-      if (dn > Ln + 0.5) stations.push(st(z1 - dn, Rv + humpAt(dn), -Rv, R));
+      if (dn > Ln + 0.5) stations.push(st(z1 - dn, Rv + humpAt(dn), -Rv, R, Rv));
     }
   }
   // Nose crown line. A plain superellipse rises gently all the way, which put the windscreen on a nearly flat part of
@@ -311,17 +315,34 @@ export function buildAirliner(s: AirlinerSpec, texW = 2048, texH = 1024): Built 
     const t3 = t2 * t;
     return (2 * t3 - 3 * t2 + 1) * hW + (t3 - 2 * t2 + t) * h * mW + (-2 * t3 + 3 * t2) * hR + (t3 - t2) * h * mR;
   };
+  // The sides follow the crown line with its breaks (sill, top of the panes) smoothed out over about a radius, and
+  // without the 747's upper deck. Following the plain superellipse instead left the top half squashed flat in front of
+  // the windscreen, with a hard edge along the radome's side; following the crown itself hollowed out the cheeks.
+  const blurW = 0.55 * R;
+  const sideTop = (d: number) => {
+    const w = Math.min(blurW, d * 0.7);
+    let sum = 0;
+    let wsum = 0;
+    for (let k = -8; k <= 8; k++) {
+      const t = k / 8;
+      const kw = 0.5 + 0.5 * Math.cos(Math.PI * t);
+      sum += kw * noseTop(Math.min(Ln, Math.max(0, d + t * w)));
+      wsum += kw;
+    }
+    const top = sum / wsum;
+    return tipY + (top - tipY) * ((Rv - tipY) / (Rv + humpAt(d) - tipY));
+  };
   const base = [1, 0.86, 0.72, 0.6, 0.49, 0.39, 0.3, 0.22, 0.155, 0.1, 0.06, 0.032, 0.014, 0.004, 0];
   const extra = crease
     ? [0.45 * dS, 0.7 * dS, 0.86 * dS, dS, dS + 0.5 * (dW - dS), dW, dW + 0.2 * (dR - dW), dW + 0.45 * (dR - dW), dW + 0.72 * (dR - dW), dR].map((d) => d / Ln)
     : [];
   const us = [...base.filter((u) => u === 0 || u === 1 || extra.every((e) => Math.abs(e - u) > 0.03)), ...extra.filter((u) => u > 0 && u < 1)].sort((a, b) => b - a);
   for (const u of us) {
-    stations.push(st(z1 - u * Ln, noseTop(u * Ln), tipY - (Rv + tipY) * tipSup(u, nose.pb), R * tipSup(u, nose.pw)));
+    stations.push(st(z1 - u * Ln, noseTop(u * Ln), tipY - (Rv + tipY) * tipSup(u, nose.pb), R * tipSup(u, nose.pw), sideTop(u * Ln)));
   }
   const topAt = (z: number) => {
     const p = profileAt(stations, z);
-    return p.yc + p.r;
+    return p.yc + p.rt;
   };
   const botAt = (z: number) => {
     const p = profileAt(stations, z);
