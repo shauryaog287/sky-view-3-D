@@ -48,7 +48,7 @@ new_sqlite_classes = ["FlightHub"]
 [[d1_databases]]
 binding = "DB"
 database_name = "skyview"
-database_id = "00000000-0000-0000-0000-000000000000"   # replace with `wrangler d1 create skyview` output
+database_id = "20c02233-2f6e-4e05-a001-18c6c758dba7"
 migrations_dir = "migrations"
 
 [triggers]
