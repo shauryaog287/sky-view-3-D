@@ -5,6 +5,7 @@ import { clamp, wrapLon } from '../../shared/geo';
 import type { ProviderStatus, RegionNotice } from '../../shared/types';
 import { api, ApiError } from '../api';
 import { aircraftStore, nowMs } from '../state/aircraftStore';
+import { countInView, feedSummary } from './feedNotice';
 
 export interface FeedStatus {
   state: 'idle' | 'loading' | 'ok' | 'error';
@@ -138,15 +139,16 @@ export class LiveFeed {
       for (const r of results) aircraftStore.ingest(r.aircraft, now);
       aircraftStore.prune(now);
       this.failures = 0;
-      const count = first.aircraft.length;
+      // Count what is drawn in the view, not only what this answer carried: flights whose last report is past the
+      // server's cut-off are still flown on estimated positions (and a followed one is kept for minutes).
+      const { count, notice } = feedSummary(first, countInView(aircraftStore.map.values(), views[0]));
       feedStatus.value = {
         state: 'ok',
         count,
         truncated: first.truncated,
         stale: first.stale,
         providers: first.providers,
-        // "paced" is only a hint; an empty view still says so.
-        notice: count === 0 && (!first.notice || first.notice === 'paced') ? 'no_aircraft' : first.notice,
+        notice,
         lastOk: now,
       };
       this.schedule(zoomedIn ? 3000 : 6000);
