@@ -656,6 +656,13 @@ select {
   justify-content: flex-start;
   color: var(--text-dim);
 }
+.route.route-unverified {
+  display: block;
+}
+.route.route-unverified .route-meta + .route-meta {
+  margin-top: 4px;
+  line-height: 1.4;
+}
 .route-mini {
   margin: 8px 0 0;
   font-size: 13px;

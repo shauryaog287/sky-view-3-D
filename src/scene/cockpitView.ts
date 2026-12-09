@@ -18,6 +18,7 @@ import type { LiveAircraft, AircraftStore } from '../state/aircraftStore';
 import { aircraftModelMatrix } from './orientation';
 import { CockpitDisplays, type CockpitData, type CockpitTraffic, type CockpitWaypoint } from './cockpitDisplays';
 import { modelEntry } from '../../shared/aircraftModels';
+import { routeFit } from '../../shared/routeFit';
 import { bearingDeg, clamp, haversineM, NM_TO_M } from '../../shared/geo';
 import { skyTone, solarElevationDeg } from '../../shared/sun';
 import { sceneNowMs } from './sceneTime';
@@ -277,14 +278,9 @@ export class CockpitView {
     let dest: CockpitWaypoint | undefined;
     const d = fi?.destination;
     const o = fi?.origin;
-    // Schedule routes come by callsign and are sometimes stale: skip a destination the aircraft is nowhere near the
-    // way to (the same test as the info panel's), rather than draw a leg to the wrong airport.
-    const offRoute =
-      o?.lat !== undefined &&
-      o?.lon !== undefined &&
-      d?.lat !== undefined &&
-      d?.lon !== undefined &&
-      haversineM(o.lat, o.lon, p.lat, p.lon) + haversineM(p.lat, p.lon, d.lat, d.lon) > haversineM(o.lat, o.lon, d.lat, d.lon) * 1.6;
+    // Schedule routes come by callsign and are sometimes stale: skip a destination the aircraft is not flying to
+    // (the same test as the info panel's), rather than draw a leg to the wrong airport.
+    const offRoute = routeFit(o, d, { lat: p.lat, lon: p.lon, heading: p.heading, gsKt: a.state.gs ?? p.gsKt, onGround: !!a.state.onGround }) === 'off_route';
     if (d?.lat !== undefined && d?.lon !== undefined && !offRoute) {
       dest = {
         code: d.icao ?? d.iata ?? 'DEST',

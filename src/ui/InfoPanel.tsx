@@ -10,6 +10,7 @@ import { openReplay, replay } from '../state/replay';
 import { openAlertSheet } from '../state/alerts';
 import { flightNumberFromCallsign, airlineFromCallsign } from '../../shared/airlines';
 import { paintSchemeFor } from '../../shared/liveries';
+import { routeFit } from '../../shared/routeFit';
 import { fmtAge, fmtAltFeet, fmtHeading, fmtKmh, freshness } from '../lib/format';
 import type { AirportRef, FlightInfo, WeatherInfo } from '../../shared/types';
 import type { Pose } from '../motion/smoother';
@@ -88,7 +89,10 @@ export function InfoPanel() {
   const collapsible = following && (phone || immersive);
   const compact = collapsible && !expanded;
   const gs = s.gs ?? pose.gsKt;
-  const route = routeProgress(info, pose, s.onGround ? 0 : gs);
+  const route = routeProgress(info, pose, s.onGround ? 0 : gs, !!s.onGround);
+  // The flight number comes from the same callsign as the route: when the aircraft is not flying that route, the
+  // callsign is probably left over from an earlier flight, so do not present the number as this flight's.
+  const flightLabel = flightNo && route.suspect ? 'flight unconfirmed' : flightNo;
 
   return (
     <aside
@@ -102,7 +106,7 @@ export function InfoPanel() {
           <h2 class="callsign num" data-testid="info-callsign">
             {s.callsign ?? s.reg ?? a.hex.toUpperCase()}
           </h2>
-          <div class="subtle">{[flightNo, airline].filter(Boolean).join(' · ') || 'Unknown operator'}</div>
+          <div class="subtle">{(route.suspect ? [airline, flightLabel] : [flightLabel, airline]).filter(Boolean).join(' · ') || 'Unknown operator'}</div>
         </div>
         <div class="head-actions">
           {collapsible && (
@@ -136,12 +140,15 @@ export function InfoPanel() {
       </div>
 
       {compact ? (
-        route.known && (
+        route.known &&
+        (route.suspect ? (
+          <div class="route-mini route-suspect">Route unverified</div>
+        ) : (
           <div class="route-mini num">
             {route.from} <span class="rm-arrow">→</span> {route.to}
             {route.togoKm !== undefined && <span class="subtle"> · {fmtKm(route.togoKm)} to go</span>}
           </div>
-        )
+        ))
       ) : (
         <Route info={info} loading={infoRaw === 'loading'} route={route} />
       )}
@@ -220,7 +227,7 @@ function gcKm(lat1: number, lon1: number, lat2: number, lon2: number) {
   return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-function routeProgress(info: FlightInfo | undefined, pose: Pose, gsKt: number | undefined): RouteProgress {
+function routeProgress(info: FlightInfo | undefined, pose: Pose, gsKt: number | undefined, onGround: boolean): RouteProgress {
   const o = info?.origin;
   const d = info?.destination;
   const out: RouteProgress = { known: !!(o || d), from: code(o), to: code(d) };
@@ -229,7 +236,9 @@ function routeProgress(info: FlightInfo | undefined, pose: Pose, gsKt: number | 
   const togo = gcKm(pose.lat, pose.lon, d.lat, d.lon);
   const total = gcKm(o.lat, o.lon, d.lat, d.lon);
   if (total < 20) return out;
-  if (flown + togo > total * 1.6) return { ...out, suspect: true }; // far off the route: the route is probably wrong
+  if (routeFit(o, d, { lat: pose.lat, lon: pose.lon, heading: pose.heading, gsKt: gsKt ?? pose.gsKt, onGround }) === 'off_route') {
+    return { ...out, suspect: true };
+  }
   out.progress = Math.max(0, Math.min(1, flown / (flown + togo)));
   out.togoKm = togo;
   if (gsKt && gsKt > 60 && togo > 5) out.etaMin = (togo / (gsKt * 1.852)) * 60;
@@ -250,6 +259,17 @@ function Route({ info, loading, route }: { info?: FlightInfo; loading: boolean; 
   if (!route.known) return <div class="route muted">Route not published for this flight</div>;
   const o = info?.origin;
   const d = info?.destination;
+  if (route.suspect) {
+    return (
+      <div class="route route-unverified" data-testid="route">
+        <div class="route-meta route-suspect">Route unverified</div>
+        <div class="route-meta route-note">
+          {info?.callsign ?? 'This callsign'} is listed as {route.from} → {route.to}, but this aircraft isn't flying that way. Its callsign
+          may be left over from an earlier flight.
+        </div>
+      </div>
+    );
+  }
   const p = route.progress;
   return (
     <div class="route" data-testid="route">
@@ -267,12 +287,7 @@ function Route({ info, loading, route }: { info?: FlightInfo; loading: boolean; 
           <IconPlane size={16} />
         </span>
       </div>
-      {route.suspect && (
-        <div class="route-meta route-suspect" title="Routes come from published schedules by callsign; this aircraft is nowhere near the line between these airports">
-          Unverified: this aircraft isn't on this route
-        </div>
-      )}
-      {info?.routeReversed && !route.suspect && (
+      {info?.routeReversed && (
         <div class="route-meta route-note" title="The published schedule lists this flight the other way round; shown the way it is actually flying">
           Direction from live track
         </div>
