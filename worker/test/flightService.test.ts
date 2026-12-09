@@ -74,6 +74,15 @@ describe('FlightService', () => {
     expect(p.calls.length).toBe(callsAfterFirst * 2); // refreshed after TTL
   });
 
+  it('does not let a provider that hangs hold up a cell another provider has answered', async () => {
+    const fast = new FakeProvider('adsblol', () => [ac('aaaaaa', { posTs: 999_000 })]);
+    const stuck = new FakeProvider('opensky', () => new Promise<AircraftState[]>(() => {}));
+    const { svc } = setup([fast, stuck]);
+    const r = await svc.region(DEL_VIEW);
+    expect(r.aircraft.map((a) => a.hex)).toEqual(['aaaaaa']);
+    expect(stuck.calls.length).toBeGreaterThan(0);
+  });
+
   it('merges providers by hex with freshest position winning', async () => {
     const a = new FakeProvider('adsblol', () => [ac('aaaaaa', { posTs: 999_000, lat: 28.5 }), ac('bbbbbb', { posTs: 999_000 })]);
     const b = new FakeProvider('airplaneslive', () => [ac('aaaaaa', { posTs: 999_500, lat: 28.6, source: 'airplaneslive' })]);

@@ -5,6 +5,13 @@ import { globalFetch, ProviderError, retryAfterMs, USER_AGENT, type FetchLike, t
 
 const TOKEN_URL = 'https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token';
 const API = 'https://opensky-network.org/api';
+/**
+ * How long to leave OpenSky alone when it cannot be reached at all. From Cloudflare's network its login server can
+ * time out (HTTP 522) for long stretches; retrying every minute held up an answer each time.
+ */
+export const OPENSKY_UNREACHABLE_BACKOFF_MS = 5 * 60_000;
+/** Timeouts (HTTP 52x from Cloudflare, or no answer at all) mean "unreachable", not a bad request. */
+const unreachable = (status: number) => status >= 520 && status <= 527;
 
 const CATEGORY: Record<number, string> = { 2: 'A1', 3: 'A2', 4: 'A3', 5: 'A4', 6: 'A5', 7: 'A6', 8: 'A7', 9: 'B1', 10: 'B2', 11: 'B3', 12: 'B4', 14: 'B6', 15: 'B7' };
 
@@ -35,6 +42,7 @@ export class OpenSkyProvider implements ProviderAdapter {
     private readonly fetchImpl: FetchLike = globalFetch,
     dailyCredits = clientId && clientSecret ? 4000 : 400,
     private readonly now: () => number = Date.now,
+    private readonly timeoutMs = 8000,
   ) {
     // A day's credits over three hours of use, the same policy FlightService paces quotas with; once a response
     // says how many credits are left, the service slows down from there.
@@ -52,6 +60,21 @@ export class OpenSkyProvider implements ProviderAdapter {
     return area <= 25 ? 1 : area <= 100 ? 2 : area <= 400 ? 3 : 4;
   }
 
+  /** fetch with a time limit; no answer in time is reported as unreachable. */
+  private async timed(what: string, url: string, init: RequestInit, signal?: AbortSignal): Promise<Response> {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), what === 'auth' ? Math.min(6000, this.timeoutMs) : this.timeoutMs);
+    signal?.addEventListener('abort', () => ctrl.abort());
+    try {
+      return await this.fetchImpl(url, { ...init, signal: ctrl.signal });
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') throw new ProviderError(`opensky ${what} timeout`, 524, OPENSKY_UNREACHABLE_BACKOFF_MS);
+      throw new ProviderError(`opensky ${what} ${(e as Error).message}`);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   get anonymous(): boolean {
     return !this.clientId || !this.clientSecret;
   }
@@ -60,12 +83,12 @@ export class OpenSkyProvider implements ProviderAdapter {
     if (!this.clientId || !this.clientSecret) throw new ProviderError('opensky has no client credentials');
     if (this.token && this.token.expiresAt - 60_000 > this.now()) return this.token.value;
     const body = new URLSearchParams({ grant_type: 'client_credentials', client_id: this.clientId, client_secret: this.clientSecret });
-    const res = await this.fetchImpl(TOKEN_URL, {
+    const res = await this.timed('auth', TOKEN_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': USER_AGENT },
       body,
     });
-    if (!res.ok) throw new ProviderError(`opensky auth HTTP ${res.status}`, res.status);
+    if (!res.ok) throw new ProviderError(`opensky auth HTTP ${res.status}`, res.status, unreachable(res.status) ? OPENSKY_UNREACHABLE_BACKOFF_MS : undefined);
     const j = (await res.json()) as { access_token: string; expires_in: number };
     this.token = { value: j.access_token, expiresAt: this.now() + j.expires_in * 1000 };
     return j.access_token;
@@ -84,7 +107,7 @@ export class OpenSkyProvider implements ProviderAdapter {
     }
     const headers: Record<string, string> = { Accept: 'application/json', 'User-Agent': USER_AGENT };
     if (!this.anonymous) headers.Authorization = `Bearer ${await this.accessToken()}`;
-    const res = await this.fetchImpl(`${API}/states/all?${params}`, { headers, signal });
+    const res = await this.timed('data', `${API}/states/all?${params}`, { headers }, signal);
     if (res.status === 401) this.token = undefined;
     const left = parseFloat(res.headers.get('x-rate-limit-remaining') ?? '');
     // OpenSky does not say when credits come back except on a 429; until then assume the next 00:00 UTC.
@@ -95,7 +118,7 @@ export class OpenSkyProvider implements ProviderAdapter {
       if (wait !== undefined) this.quota = { remaining: 0, resetAt: this.now() + wait };
       throw new ProviderError('opensky credits exhausted', 429, wait);
     }
-    if (!res.ok) throw new ProviderError(`opensky HTTP ${res.status}`, res.status);
+    if (!res.ok) throw new ProviderError(`opensky HTTP ${res.status}`, res.status, unreachable(res.status) ? OPENSKY_UNREACHABLE_BACKOFF_MS : undefined);
     const j = (await res.json()) as { time: number; states: StateVector[] | null };
     return (j.states ?? []).map(parseOpenSkyState).filter((a): a is AircraftState => !!a);
   }

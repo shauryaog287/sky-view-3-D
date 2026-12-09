@@ -310,18 +310,28 @@ export class FlightService {
       picked = [soonest.r];
     }
     if (mode === 'first') picked = picked.slice(0, 1);
-    const settled = await Promise.allSettled(picked.map((r) => r.adapter.fetch(q)));
-    const lists: AircraftState[][] = [];
-    settled.forEach((s, i) => {
-      const r = picked[i];
-      if (s.status === 'fulfilled') {
-        r.succeed();
-        lists.push(s.value);
-      } else {
-        r.fail(s.reason);
-        this.log(`[provider ${r.adapter.id}] ${String((s.reason as Error)?.message ?? s.reason)}`);
-      }
-    });
+    // Each provider's result is booked when it arrives. Once one has answered, the rest get `maxWait` more: a provider
+    // that hangs (OpenSky's login server times out from Cloudflare) must not hold up a cell that already has data.
+    // A late answer still counts for that provider's health; its aircraft come with the cell's next refresh.
+    const arrived: AircraftState[][] = [];
+    let firstAnswer!: () => void;
+    const answered = new Promise<void>((res) => (firstAnswer = res));
+    const runs = picked.map((r) =>
+      r.adapter.fetch(q).then(
+        (list) => {
+          r.succeed();
+          arrived.push(list);
+          firstAnswer();
+        },
+        (err: unknown) => {
+          r.fail(err);
+          this.log(`[provider ${r.adapter.id}] ${String((err as Error)?.message ?? err)}`);
+        },
+      ),
+    );
+    const all = Promise.all(runs);
+    await Promise.race([all, answered.then(() => Promise.race([all, this.sleep(this.maxWait)]))]);
+    const lists = [...arrived];
     if (lists.length === 0) {
       // Every picked provider failed: try the next usable one once (failover).
       {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { adsbLolProvider } from '../src/providers/readsb';
-import { OpenSkyProvider, parseOpenSkyState } from '../src/providers/opensky';
+import { OPENSKY_UNREACHABLE_BACKOFF_MS, OpenSkyProvider, parseOpenSkyState } from '../src/providers/opensky';
 import { CommercialProviderStub } from '../src/providers/commercialStub';
 import { createProviders } from '../src/providers';
 import { ProviderError } from '../src/providers/types';
@@ -160,6 +160,22 @@ describe('OpenSkyProvider', () => {
     expect(err.status).toBe(429);
     expect(err.retryAfterMs).toBe(3_600_000);
     expect(p.quota).toEqual({ remaining: 0, resetAt: 1_000_000 + 3_600_000 });
+  });
+
+  it('gives up on an unreachable login server quickly and stays away for a while', async () => {
+    // From Cloudflare the login server answers 522 (origin timed out) after many seconds.
+    const f = fakeFetch(() => new Response('', { status: 522 }));
+    const p = new OpenSkyProvider('id', 'secret', f.fn);
+    const err = await p.fetch({ kind: 'hex', hex: '801822' }).catch((e) => e);
+    expect(err.message).toBe('opensky auth HTTP 522');
+    expect(err.retryAfterMs).toBe(OPENSKY_UNREACHABLE_BACKOFF_MS);
+    // No answer at all: cut off at the time limit.
+    const hang = new OpenSkyProvider('id', 'secret', (_u, init) => new Promise((_r, rej) => init?.signal?.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'AbortError' })))), 4000, Date.now, 30);
+    const t0 = Date.now();
+    const err2 = await hang.fetch({ kind: 'hex', hex: '801822' }).catch((e) => e);
+    expect(err2.message).toBe('opensky auth timeout');
+    expect(err2.retryAfterMs).toBe(OPENSKY_UNREACHABLE_BACKOFF_MS);
+    expect(Date.now() - t0).toBeLessThan(1000);
   });
 
   it('charges credits by area', () => {
