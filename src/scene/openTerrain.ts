@@ -1,4 +1,4 @@
-import { CustomHeightmapTerrainProvider, Math as CesiumMath, WebMercatorTilingScheme, type TerrainProvider } from 'cesium';
+import { CustomHeightmapTerrainProvider, GeographicTilingScheme, Math as CesiumMath, type TerrainProvider } from 'cesium';
 import type { AirportIndex } from '../../shared/airports';
 import { BLEND_M, flatSite, flattenHeight, terrariumHeight, type FlatSite } from '../../shared/terrainFlatten';
 import { haversineM } from '../../shared/geo';
@@ -14,6 +14,9 @@ import { decodePng } from '../../shared/png';
  *  - Every airport is flattened to its field elevation and blended into the surrounding terrain
  *    (shared/terrainFlatten.ts), so runways are level while table-top drops and mountains around them are real.
  *  - Sea floor is clamped to 0. Levels beyond the source's zoom are interpolated from the deepest tile.
+ *  - Cesium gets geographic tiles, which reach the poles; each is sampled from the web-mercator source tiles under
+ *    it. (Web-mercator terrain tiles stop at 85.05°, and the globe had a hole there: a black disc over each pole.)
+ *    Beyond 85.05° the height eases from the last source row to the pole's own height.
  *  - Tiles are decoded byte-exact (shared/png.ts), not through a canvas, which would add 256 m spikes.
  */
 export const TERRAIN_TILES = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium';
@@ -24,6 +27,10 @@ const N = 65;
 const PX = 256;
 const CACHE_TILES = 220;
 const MAX_PARALLEL = 10;
+/** Last latitude the web-mercator source covers. */
+const MERC_MAX_LAT = 85.0511;
+/** Ground height at the poles: Arctic sea ice (sea level) and the Antarctic plateau at the South Pole. */
+const POLE_H = { north: 0, south: 2835 };
 
 /** Heights in quarter-metres above −100 m (Uint16 keeps the cache small without visible terracing). */
 type TileData = Uint16Array;
@@ -34,7 +41,7 @@ export class OpenTerrain {
   private readonly cache = new Map<string, Promise<TileData | undefined>>();
   private active = 0;
   private readonly waiting: (() => void)[] = [];
-  private readonly tiling = new WebMercatorTilingScheme();
+  private readonly tiling = new GeographicTilingScheme();
   /** Set when a tile could not be fetched (offline, blocked): the globe then simply stays flat there. */
   failures = 0;
 
@@ -51,30 +58,51 @@ export class OpenTerrain {
   }
 
   private async heights(x: number, y: number, level: number): Promise<Float32Array> {
-    // Source tile: this one, or its ancestor at the deepest source zoom with the matching sub-window.
-    const up = Math.max(0, level - SOURCE_MAX_Z);
-    const z = level - up;
-    const sx = x >> up;
-    const sy = y >> up;
-    const data = await this.tile(z, sx, sy);
-    // A rejected request makes Cesium fall back to the parent tile's (interpolated) terrain.
-    if (!data) throw new Error(`terrain tile ${z}/${sx}/${sy} unavailable`);
-    const scale = 1 / (1 << up);
-    const u0 = (x - (sx << up)) * scale;
-    const v0 = (y - (sy << up)) * scale;
+    // Source zoom: a geographic tile is half as wide as a web-mercator tile of the same level, so this samples every
+    // second source pixel at the equator (Cesium picks geographic levels one lower than web-mercator ones for the
+    // same detail, so the detail matches the web-mercator tiling this replaced).
+    const z = Math.min(SOURCE_MAX_Z, level);
+    const n = 1 << z;
     const rect = this.tiling.tileXYToRectangle(x, y, level);
+    const lats: number[] = [];
+    const lons: number[] = [];
+    // Heightmaps start at the north-west corner, row by row southwards.
+    for (let j = 0; j < N; j++) lats.push(CesiumMath.toDegrees(rect.north - ((rect.north - rect.south) * j) / (N - 1)));
+    for (let i = 0; i < N; i++) lons.push(CesiumMath.toDegrees(rect.west + ((rect.east - rect.west) * i) / (N - 1)));
+    // Source pixel position of each column and row (rows clamped to the source's latitude range).
+    const fxs = lons.map((lon) => ((((lon + 180) / 360) * n) % n + n) % n);
+    const fys = lats.map((lat) => {
+      const r = CesiumMath.toRadians(Math.max(-MERC_MAX_LAT, Math.min(MERC_MAX_LAT, lat)));
+      return Math.min(n - 1e-9, Math.max(0, ((1 - Math.log(Math.tan(Math.PI / 4 + r / 2)) / Math.PI) / 2) * n));
+    });
+    const keys = new Set<string>();
+    for (const fy of fys) for (const fx of fxs) keys.add(`${Math.floor(fx)}/${Math.floor(fy)}`);
+    const tiles = new Map<string, TileData>();
+    await Promise.all(
+      [...keys].map(async (k) => {
+        const [tx, ty] = k.split('/').map(Number);
+        const data = await this.tile(z, tx, ty);
+        // A rejected request makes Cesium fall back to the parent tile's (interpolated) terrain.
+        if (!data) throw new Error(`terrain tile ${z}/${tx}/${ty} unavailable`);
+        tiles.set(k, data);
+      }),
+    );
     const out = new Float32Array(N * N);
     const sites = this.sitesNear(rect);
-    const merc = (lat: number) => Math.log(Math.tan(Math.PI / 4 + lat / 2));
-    const mN = merc(rect.north);
-    const mS = merc(rect.south);
     for (let j = 0; j < N; j++) {
-      const fy = (v0 + (j / (N - 1)) * scale) * (PX - 1);
-      const lat = sites.length ? CesiumMath.toDegrees(2 * Math.atan(Math.exp(mN + ((mS - mN) * j) / (N - 1))) - Math.PI / 2) : 0;
+      const lat = lats[j];
+      const ty = Math.floor(fys[j]);
+      const py = Math.min(PX - 1, Math.max(0, (fys[j] - ty) * PX - 0.5));
+      // Past the source's last row: ease to the pole's height so all the meridians meet at one point.
+      const over = Math.max(0, (Math.abs(lat) - MERC_MAX_LAT) / (90 - MERC_MAX_LAT));
+      const ease = over * over * (3 - 2 * over);
+      const poleH = lat > 0 ? POLE_H.north : POLE_H.south;
       for (let i = 0; i < N; i++) {
-        const fx = (u0 + (i / (N - 1)) * scale) * (PX - 1);
-        let h = Math.max(0, bilinear(data, fx, fy));
-        if (sites.length) h = flattenHeight(h, lat, CesiumMath.toDegrees(rect.west + ((rect.east - rect.west) * i) / (N - 1)), sites);
+        const tx = Math.floor(fxs[i]);
+        const data = tiles.get(`${tx}/${ty}`) as TileData;
+        let h = Math.max(0, bilinear(data, Math.min(PX - 1, Math.max(0, (fxs[i] - tx) * PX - 0.5)), py));
+        if (ease > 0) h += (poleH - h) * ease;
+        if (sites.length) h = flattenHeight(h, lat, lons[i], sites);
         out[j * N + i] = h;
       }
     }
