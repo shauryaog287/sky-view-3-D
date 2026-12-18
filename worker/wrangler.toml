@@ -16,7 +16,9 @@ LAUNCH_MODE = "open"
 FEATURE_TIERS = ""
 # Ordered provider list. Use "fixture" for offline demo data, "commercial" once a licensed feed is wired up.
 # "airplaneslive" can be added back with a paid airplanes.live plan (it answers 403 without one).
-PROVIDERS = "adsblol,opensky"
+# OpenSky is left out in production: its login server times out from Cloudflare (HTTP 522), and every time its
+# 5-minute backoff ran out a visitor waited ~7 s for it (D-034). Local dev adds it back in worker/.dev.vars.
+PROVIDERS = "adsblol"
 CACHE_TTL_MS = "3000"
 ALLOWED_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,https://skyview-3d.pages.dev"
 # Google Photorealistic 3D Tiles cost guardrails (root sessions per day).

@@ -390,3 +390,12 @@ Short architecture decision records. Newest decisions are appended at the bottom
   model should be checked by eye after import (`--paint none` / `--gear none` turn the automation off).
 - **Token:** The Sketchfab API token was used only for the downloads in one session and is not stored anywhere in
   the repository. It should be regenerated (NEEDS_FROM_ME §16).
+
+## D-034 · OpenSky off in production
+- **What:** The production Worker (`worker/wrangler.toml`) uses `PROVIDERS = "adsblol"`. Local dev keeps
+  `adsblol,opensky` through `worker/.dev.vars`, where OpenSky works.
+- **Why:** OpenSky's login server times out from Cloudflare (HTTP 522, see d26fd40). Each time its 5-minute backoff
+  ran out, OpenSky counted as usable again: the service planned smaller cells for its larger quota, adsb.lol's paced
+  tokens covered only some of them, and the rest waited for OpenSky's ~6 s login timeout. Measured on 2026-12-18:
+  the first request after each backoff took ~7 s and returned partial data; the others took ~1 s.
+- **Undo:** add `opensky` back to `PROVIDERS` once it can be reached from Workers (for example through a proxy).
