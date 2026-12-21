@@ -45,8 +45,11 @@ const COLOR_GROUND = Color.fromCssColorString('#a9b9cc');
 const COLOR_SELECTED = Color.fromCssColorString('#39d0ff');
 const COLOR_EMERGENCY = Color.fromCssColorString('#ff5c6c');
 const SCRATCH_COLOR = new Color();
-/** Map views: icons stay legible from orbit to the ramp and draw over terrain. */
-const SCALE_MAP = new NearFarScalar(2.0e3, 1.15, 6.0e6, 0.45);
+/**
+ * Map views: icons stay legible from orbit to the ramp and draw over terrain. With the whole globe in view they are
+ * small, or a busy country would disappear under one white patch of them.
+ */
+const SCALE_MAP = new NearFarScalar(2.0e3, 1.15, 1.5e7, 0.16);
 /**
  * Seen from inside the 3D world (cockpit, cabin window, chase, orbit, tower, runway): other traffic is a small speck
  * that terrain and airframes can hide, shrinking with distance and gone past ~120 km, as aircraft are to the eye.

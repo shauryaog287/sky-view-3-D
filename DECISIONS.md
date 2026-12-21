@@ -406,16 +406,25 @@ Short architecture decision records. Newest decisions are appended at the bottom
   pass and lit by the sun, with soft shadows on the ground. Kind (heaps, sheets, towers, streaks), height and cover
   come from the report; the share of sky covered was measured against it (few 20 %, scattered 40 %, broken 71 %).
 - **Why:** The two old systems overlapped (dots in front of a sheet), and the sheet wrapped the whole planet in one
-  airport's weather, so the globe turned white after leaving a plane's view.
+  airport's weather. The visibility haze did the same: it kept a small strength at any height, which over thousands of
+  kilometres painted the whole Earth white whenever an airport reported less than 15 km. So the globe turned white
+  after leaving a plane's view.
 - **Never the same clouds twice:** the shapes come from a 64³ noise cube that repeats every few kilometres. Every area
   reads it at its own random offset, and larger maps that never repeat decide where clouds gather. A unit test checks
   that no area nearby looks like another. The starting point depends on place and hour, so every sky is different, but
   everyone looking at the same place sees the same one.
-- **Never a white map:** clouds fill 70 km around the weather point, thin out to 150 km, and fade between 30 and
-  110 km camera height. On the free map a heavy overcast turns see-through where the camera looks down on it; when
-  following a plane it stays solid. Labels and plane symbols stay on top.
+- **Groups, not confetti:** heaps and patches gather in groups tens of kilometres wide with open sky between them.
+  Spread evenly they looked like dots from a cruising plane.
+- **Never a white map:** clouds fill 70 km around the weather point, turn transparent out to 150 km, and fade between
+  30 and 110 km camera height. The haze (`shared/haze.ts`) fades at the same heights. On the free map a heavy overcast
+  and haze turn see-through where the camera looks down on them; when following a plane they stay solid. Labels and
+  plane symbols stay on top, and shrink with the globe in view.
+- **Zooming out keeps the Earth in view:** the wheel moves the camera straight back, so the tilted view after leaving a
+  plane ended up in empty space. `shared/mapTilt.ts` limits the tilt with height, and the camera stays over the place it
+  was looking at.
 - **Speed:** the march runs on a capped number of pixels whatever the window size, then is smoothed and scaled up.
   `shared/cloudBudget.ts` watches the frame time and cuts the work on devices that cannot keep up; it turns the clouds
-  off only when the page falls under about 12 frames a second. Battery-saving quality has no clouds. On integrated graphics (Intel UHD 630, 1280 × 720) most views take
-  25 to 36 ms a frame; close-up storms about 50 ms before the budget steps in.
+  off only when the page falls under about 12 frames a second. Battery-saving quality has no clouds. On integrated
+  graphics (Intel UHD 630, 1280 × 720) most views take 20 to 36 ms a frame; storms and flying just above a field of
+  cumulus 40 to 50 ms before the budget steps in.
 - **Limits:** needs WebGL 2 (no clouds without it). Rain, lightning and light shafts are not drawn in the clouds.

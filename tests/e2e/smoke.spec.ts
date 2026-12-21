@@ -26,7 +26,8 @@ test.describe('SkyView 3D smoke', () => {
 
 test.describe('flight details and cameras', () => {
   test('search a flight number, open details, follow and stop', async ({ page }) => {
-    const errors = await boot(page);
+    // The scripted flight is gone for the last 4 s of its loop, and a search in them finds nothing.
+    const errors = await boot(page, `/?simShift=${simShiftFor(200)}`);
     await expect(page.getByTestId('flight-count')).toContainText(/[1-9]\d* flights/);
     // SKV101 is a scripted demo arrival into Delhi in mock mode.
     await page.fill('#flight-search', 'SKV101');

@@ -87,8 +87,8 @@ export const VOLUME_STYLES: Record<CloudKind, VolumeStyle> = {
   stratocumulus: { kindId: 1, thicknessM: 850, featureM: 7500, vScale: 0.3, detail: 0.3, density: 0.9 },
   // Stratus: a low grey sheet with a soft, barely lumpy top.
   stratus: { kindId: 2, thicknessM: 550, featureM: 10_000, vScale: 0.22, detail: 0.15, density: 0.8 },
-  // Altocumulus: many small rounded patches, mid-level.
-  altocumulus: { kindId: 3, thicknessM: 550, featureM: 2600, vScale: 0.35, detail: 0.42, density: 0.7 },
+  // Altocumulus: rounded, flattish patches, mid-level.
+  altocumulus: { kindId: 3, thicknessM: 700, featureM: 4200, vScale: 0.3, detail: 0.5, density: 0.7 },
   // Altostratus: a thin grey-blue mid-level veil.
   altostratus: { kindId: 4, thicknessM: 900, featureM: 12_000, vScale: 0.22, detail: 0.12, density: 0.45 },
   // Cirrus: high, thin, wispy streaks of ice.

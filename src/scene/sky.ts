@@ -7,8 +7,8 @@ import {
   type Viewer,
 } from 'cesium';
 import type { WeatherInfo } from '../../shared/types';
-import { clamp } from '../../shared/geo';
 import { hazeLight, skyTone, solarElevationDeg } from '../../shared/sun';
+import { hazeFor } from '../../shared/haze';
 import { cloudLayersFrom, deckLight, horizonDipDeg, volumeLayersFrom } from '../../shared/clouds';
 import { VolumetricClouds, type CloudQuality } from './volumetricClouds';
 import type { BaseLayers } from './baseLayers';
@@ -20,7 +20,7 @@ import { limitingMagnitude } from '../../shared/stars';
  *  - Real-time sun (Cesium lighting follows the clock); photoreal tiles, which have baked daylight, are dimmed and
  *    tinted by solar elevation (golden hour, twilight, night).
  *  - Visibility fog: a depth-based post-process (works on 3D tiles and models, unlike globe fog), density from METAR /
- *    Open-Meteo visibility, strongest when the camera is inside the haze layer.
+ *    Open-Meteo visibility, strongest when the camera is inside the haze layer, gone when it climbs into space.
  *  - Clouds: 3D volumetric clouds of the right kind at each reported height around the weather point (cumulus,
  *    stratocumulus, stratus, altocumulus, altostratus, cirrus, towering cumulonimbus), lit by the sun as seen from
  *    their height, so high cloud keeps the sunset colours after the ground is dark (see VolumetricClouds).
@@ -34,6 +34,10 @@ export class SkyController {
   private visibilityM = 50_000;
   private density = 0;
   private skyAmount = 0;
+  private maxFog = 0.96;
+  /** Eases between the view from or of a followed plane (0) and the free map (1). */
+  private map = 1;
+  private lastUpdate = 0;
   private readonly fogBase = new Color(0.76, 0.79, 0.83, 1);
   private readonly fogColor = new Color(0.76, 0.79, 0.83, 1);
   private lastTone = 0;
@@ -57,6 +61,7 @@ export class SkyController {
         uniform sampler2D depthTexture;
         uniform float u_density;
         uniform float u_skyAmount;
+        uniform float u_max;
         uniform vec3 u_fogColor;
         in vec2 v_textureCoordinates;
         void main() {
@@ -74,12 +79,13 @@ export class SkyController {
           float dist = -eye.z / eye.w;
         #endif
           float f = 1.0 - exp(-dist * u_density);
-          out_FragColor = vec4(mix(color.rgb, u_fogColor, clamp(f, 0.0, 0.96)), color.a);
+          out_FragColor = vec4(mix(color.rgb, u_fogColor, clamp(f, 0.0, u_max)), color.a);
         }
       `,
       uniforms: {
         u_density: () => this.density,
         u_skyAmount: () => this.skyAmount,
+        u_max: () => this.maxFog,
         u_fogColor: () => this.fogColor,
       },
     });
@@ -94,7 +100,7 @@ export class SkyController {
     if (viewer.scene.moon) viewer.scene.moon.show = true;
   }
 
-  /** On the free map (no plane being followed) an overcast lets the ground show through. */
+  /** On the free map (no plane being followed) an overcast and haze let the ground show through. */
   set mapView(on: boolean) {
     this.clouds.mapView = on;
   }
@@ -133,16 +139,14 @@ export class SkyController {
       this.clouds.setLight(deckLight(elev + horizonDipDeg(Math.max(this.deckHeightM, cam.height))));
       this.stars.setLimit(limitingMagnitude(elev, cam.height, this.visibilityM));
     }
-    // Fog: only meaningful when visibility is reduced and the camera is low (inside the haze layer).
-    const camAgl = Math.max(0, cam.height - this.groundM);
-    const inLayer = clamp(1 - (camAgl - 1200) / 3500, 0.06, 1);
-    const reduced = this.visibilityM < 15_000;
-    const on = this.effects && this.fogAllowed && reduced;
-    this.fog.enabled = on;
-    if (on) {
-      this.density = (3 / Math.max(150, this.visibilityM)) * inLayer;
-      this.skyAmount = clamp((1 - this.visibilityM / 8000) * inLayer, 0, 0.75);
-    }
+    const dt = Math.min(0.25, Math.max(0, (now - this.lastUpdate) / 1000));
+    this.lastUpdate = now;
+    this.map += Math.min(dt, Math.max(-dt, (this.clouds.mapView ? 1 : 0) - this.map));
+    const haze = hazeFor(this.visibilityM, Math.max(0, cam.height - this.groundM), this.map);
+    this.fog.enabled = this.effects && this.fogAllowed && haze.density > 0;
+    this.density = haze.density;
+    this.maxFog = haze.max;
+    this.skyAmount = haze.sky;
     const cloudsOn = this.effects && this.cloudQuality.steps > 0;
     if (focus && cloudsOn) this.updateClouds(focus);
     else if (!cloudsOn && this.cloudKey !== 'off') {

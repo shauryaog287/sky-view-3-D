@@ -21,7 +21,7 @@ Legend: ✅ done · 🔄 in progress · ⏳ not started · ⛔ blocked (see NEED
 
 ## Test status (last run)
 - `npm run typecheck` — clean (web, worker, scripts).
-- `npm test` — 43 files / 214 tests passing.
+- `npm test` — 45 files / 224 tests passing.
 - `npm run test:e2e` — 20 tests (10 flows × tablet + phone) passing against the mock-mode production build. Without a GPU
   the freemium flow can need more than the default 90 s: add `--timeout=300000`.
 

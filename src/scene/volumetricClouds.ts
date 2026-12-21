@@ -452,25 +452,36 @@ vec3 bent(vec3 q) {
 }
 
 // Cover at a place (x) and how tall clouds grow there, as a share of the layer (y).
-vec2 coverAt(vec3 q, float cover, float dist, int kind) {
+vec2 coverAt(vec3 q, float cover, int kind) {
   vec2 m = turned(q);
   vec4 mid = textureLod(u_noise, slanted(m * 0.19, 0.37), 0.0);
   float big = textureLod(u_noise, slanted(m.yx * vec2(0.043, -0.043) + 0.4, 0.71), 0.0).r;
   // Cloud by cloud: some grow large, some stay small, some never form.
   float own = textureLod(u_noise, slanted(m * vec2(-0.53, 0.53), 0.13), 0.0).g;
-  float field = mid.r * 0.4 + big * 0.35 + own * 0.25;
-  // The factor makes the share of sky that ends up covered match the report (measured: few 20 %, scattered 40 %,
-  // broken 71 %).
-  float factor = mix(1.75, 1.25, sat((cover - 0.2) * 4.0));
-  float varied = mix(cover * factor * field, cover, smoothstep(0.8, 0.97, cover));
+  // The numbers in both cases make the share of sky that ends up covered match the report (measured: few 20 %,
+  // scattered 40 %, broken 71 %).
+  float varied;
+  if (kind == 0 || kind == 3) {
+    // Heaps and patches gather in groups tens of kilometres wide with open sky between them; spread evenly they would
+    // look like confetti from a cruising plane. A heavier cover means wider and denser groups.
+    float edge = 0.685 - 0.46 * cover;
+    float group = smoothstep(edge - 0.06, edge + 0.14, big * 0.65 + mid.r * 0.35);
+    varied = (0.35 + 0.36 * cover) * (0.5 + own) * group;
+  } else {
+    varied = cover * mix(1.75, 1.25, sat((cover - 0.2) * 4.0)) * (mid.r * 0.4 + big * 0.35 + own * 0.25);
+  }
+  varied = mix(varied, cover, smoothstep(0.8, 0.97, cover));
   float tall = mix(0.45, 1.0, mid.g);
   if (kind != 0 && kind != 5 && kind != 6) {
     // The tops of decks swell and sag more gently, so a cloud sea seen from above has billows that catch the light.
     float swell = textureLod(u_noise, slanted(q.xy * 1.9, 0.61), 0.0).g;
     tall = mix(0.5, 1.0, mix(tall, swell, 0.6));
   }
-  return vec2(sat(varied) * (1.0 - smoothstep(u_rIn, u_rOut, dist)), kind == 5 ? 1.0 : tall);
+  return vec2(sat(varied), kind == 5 ? 1.0 : tall);
 }
+
+// Clouds turn transparent as a whole far from the weather point (thinning their cover would break them into specks).
+float regional(float dist) { return 1.0 - smoothstep(u_rIn, u_rOut, dist); }
 
 // Cloud body before the edges are eroded.
 float shape(vec3 q, float h, vec2 cover, int kind) {
@@ -527,7 +538,7 @@ float body(vec3 dir, float t, vec4 A, vec4 B, float thick, int kind, inout vec2 
   q = noiseCoord(P, hAbs, B, kind, dist);
   if (h <= 0.0 || h >= 1.0 || dist >= u_rOut) return 0.0;
   if (abs(t - tCover) > B.x * 0.06) {
-    cover = coverAt(q, A.z, dist, kind);
+    cover = coverAt(q, A.z, kind);
     tCover = t;
   }
   q = bent(q);
@@ -565,6 +576,9 @@ vec4 marchLayer(vec3 dir, float t0, float t1, vec4 A, vec4 B, float jitter, out 
   float last = t0;
   // A camera inside the layer may be inside a cloud: start with a short step, whatever the ray's length.
   float t = t0 + (t0 > 0.0 ? (L / steps) * mix(1.0, 1.0 / steps, grazing) : fine) * jitter;
+  // That start is nearly the same for all pixels, so their strides differ instead: in step, they would draw stripes on
+  // distant towers.
+  float stride = t0 > 0.0 ? 1.0 : 0.6 + 0.8 * jitter;
   bool inside = false;
   int clear = 0;
   // The cover changes slowly, so it is looked up again only every so often.
@@ -584,7 +598,7 @@ vec4 marchLayer(vec3 dir, float t0, float t1, vec4 A, vec4 B, float jitter, out 
       }
       inside = false;
       last = t;
-      t += max(fine, mix(L, 2.0 * sqrt(L * max(t - t0, L / (steps * steps))), grazing) / steps);
+      t += max(fine, stride * mix(L, 2.0 * sqrt(L * max(t - t0, L / (steps * steps))), grazing) / steps);
       continue;
     }
     clear = 0;
@@ -599,6 +613,9 @@ vec4 marchLayer(vec3 dir, float t0, float t1, vec4 A, vec4 B, float jitter, out 
           else lo = mid;
         }
         t = lo + fine * jitter;
+        // Look the cover up again right here: one from some way off would differ with where the strides happened to
+        // land, and draw rings on the cloud.
+        tCover = -1e9;
         continue;
       }
     }
@@ -662,8 +679,8 @@ float groundShadow(vec3 P) {
     float hAbs = midH;
     float dist;
     vec3 q = noiseCoord(Q, hAbs, B, kind, dist);
-    vec2 cover = coverAt(q, A.z, dist, kind);
-    float d = cover.x > 0.004 ? shape(bent(q), kind == 6 ? 0.3 : 0.4 * cover.y, cover, kind) * B.y : 0.0;
+    vec2 cover = coverAt(q, A.z, kind);
+    float d = cover.x > 0.004 ? shape(bent(q), kind == 6 ? 0.3 : 0.4 * cover.y, cover, kind) * B.y * regional(dist) : 0.0;
     lit *= exp(-d * SIGMA * (A.y - A.x) * 0.5);
   }
   return 1.0 - lit;
@@ -724,6 +741,8 @@ void main() {
     float tMean;
     vec4 r = marchLayer(dir, t0, t1, A, B, jitter, tMean);
     r.rgb = aerial(r.rgb, r.a, dir, tMean);
+    vec3 rel = u_camPos + dir * tMean - u_origin;
+    r *= regional(length(vec2(dot(rel, u_east), dot(rel, u_north)) - u_anchorXY));
     res[k] = r;
     tm[k] = tMean;
     order[k] = t0;

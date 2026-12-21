@@ -13,6 +13,7 @@ import type { AircraftLayer, FrameAircraft } from './aircraftLayer';
 import type { CameraMode } from '../state/selection';
 import { modelEntry } from '../../shared/aircraftModels';
 import { angleDiff, clamp, norm360 } from '../../shared/geo';
+import { distanceToSphere, maxOffCentreRad } from '../../shared/mapTilt';
 import { aircraftModelMatrix } from './orientation';
 import type { CockpitView } from './cockpitView';
 
@@ -55,6 +56,8 @@ export class CameraRig {
   private lastApplied = 0;
   private lastFrame = 0;
   private reduceMotion = false;
+  /** The ground the free map's view is centred on. */
+  private focus?: Cartesian3;
   /** Set while waiting for a just-added aircraft to get its first rendered frame. */
   private pendingSince?: number;
   /** Bumped for every camera flight we start or cancel, so a stale flight's cancel callback does nothing. */
@@ -180,9 +183,57 @@ export class CameraRig {
     }
   }
 
+  /**
+   * On the free map, turn the view down toward the Earth as the camera climbs (a tilted one would end up looking into
+   * empty space), and keep it over the place it was looking at.
+   */
+  private keepEarthInView() {
+    const camera = this.viewer.camera;
+    // A camera flight sets its own view every frame.
+    if ((camera as unknown as { _currentFlight?: object })._currentFlight) return;
+    const pos = camera.positionWC;
+    const dir = camera.directionWC;
+    const r = Cartesian3.magnitude(pos);
+    const max = maxOffCentreRad(camera.positionCartographic.height);
+    const off = Math.acos(clamp(-Cartesian3.dot(pos, dir) / r, -1, 1));
+    if (off <= max + 1e-4) {
+      // Remember the ground in the middle of the view.
+      const t = distanceToSphere(off, r, r - camera.positionCartographic.height);
+      if (t !== undefined) this.focus = Cartesian3.add(pos, Cartesian3.multiplyByScalar(dir, t, scratchV), this.focus ?? new Cartesian3());
+      return;
+    }
+    const focusR = this.focus ? Cartesian3.magnitude(this.focus) : 0;
+    const beyond = this.focus ? (r / focusR) * Math.sin(max) : 1;
+    if (!this.focus || beyond >= 1) {
+      // Nothing to hold on to: turn on the spot. (Cesium's look() turns the other way round the axis.)
+      const axis = Cartesian3.cross(pos, dir, scratchV);
+      if (Cartesian3.magnitude(axis) > 1e-6 * r) camera.look(Cartesian3.normalize(axis, axis), off - max);
+      return;
+    }
+    // Same height, same compass direction, looking at the same place, but from more overhead: the camera stands this
+    // far round the Earth from it.
+    const round = Math.asin(beyond) - max;
+    const g = Cartesian3.divideByScalar(this.focus, focusR, scratchV);
+    const back = Cartesian3.subtract(Cartesian3.multiplyByScalar(g, Cartesian3.dot(dir, g), scratchV2), dir, scratchV2);
+    if (Cartesian3.magnitude(back) < 1e-6) return;
+    Cartesian3.normalize(back, back);
+    const p = new Cartesian3(
+      g.x * Math.cos(round) + back.x * Math.sin(round),
+      g.y * Math.cos(round) + back.y * Math.sin(round),
+      g.z * Math.cos(round) + back.z * Math.sin(round),
+    );
+    const destination = Cartesian3.multiplyByScalar(p, r, new Cartesian3());
+    const direction = Cartesian3.normalize(Cartesian3.subtract(this.focus, destination, new Cartesian3()), new Cartesian3());
+    const right = Cartesian3.normalize(Cartesian3.cross(direction, p, new Cartesian3()), new Cartesian3());
+    camera.setView({ destination, orientation: { direction, up: Cartesian3.cross(right, direction, new Cartesian3()) } });
+  }
+
   /** Called every frame. Returns false when the target vanished (caller should drop follow state). */
   update(now: number): boolean {
-    if (this.mode === 'free' || !this.target) return true;
+    if (this.mode === 'free' || !this.target) {
+      this.keepEarthInView();
+      return true;
+    }
     const f = this.layer.frameOf(this.target);
     if (this.pendingSince !== undefined) {
       if (f) this.follow(this.target, this.mode, now);
