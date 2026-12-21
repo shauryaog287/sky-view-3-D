@@ -112,9 +112,23 @@ test('set a flight alert', async ({ page }) => {
   const sheet = page.getByTestId('alert-sheet');
   await expect(sheet).toBeVisible();
   await sheet.getByText('lands').click();
+  // The confirmation shows for four seconds, and without a GPU the page can stand still for longer than that. So note
+  // every message as it appears (and whether the sheet still covered the page), instead of looking for it afterwards.
+  await page.evaluate(() => {
+    const seen: { text: string; sheetOpen: boolean }[] = [];
+    (window as unknown as { __toasts: typeof seen }).__toasts = seen;
+    new MutationObserver(() => {
+      for (const t of document.querySelectorAll('.toast')) {
+        const text = t.textContent ?? '';
+        if (!seen.some((x) => x.text === text)) seen.push({ text, sheetOpen: !!document.querySelector('[data-testid="alert-sheet"]') });
+      }
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
   await page.getByTestId('alert-create').click();
   await expect(sheet).toBeHidden();
-  await expect(page.locator('.toast').filter({ hasText: 'Alert set' })).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __toasts: { text: string; sheetOpen: boolean }[] }).__toasts))
+    .toContainEqual({ text: expect.stringContaining('Alert set'), sheetOpen: false });
   expect(errors).toEqual([]);
 });
 

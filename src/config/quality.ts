@@ -13,7 +13,11 @@ export interface QualityPreset {
   globeSse: number;
   maxModels: number;
   modelDistanceM: number;
-  clouds: number;
+  /** Ray-march steps through a cloud layer (0: no clouds), and steps toward the sun from each. */
+  cloudSteps: number;
+  cloudLightSteps: number;
+  /** Most pixels the clouds are drawn at, on any screen size (then scaled up). */
+  cloudPixels: number;
   fog: boolean;
   shadows: boolean;
   fxaa: boolean;
@@ -30,7 +34,9 @@ export const QUALITY: Record<QualityLevel, QualityPreset> = {
     globeSse: 3,
     maxModels: 6,
     modelDistanceM: 15_000,
-    clouds: 0,
+    cloudSteps: 0,
+    cloudLightSteps: 0,
+    cloudPixels: 0,
     fog: false,
     shadows: false,
     fxaa: false,
@@ -45,7 +51,9 @@ export const QUALITY: Record<QualityLevel, QualityPreset> = {
     globeSse: 2,
     maxModels: 16,
     modelDistanceM: 35_000,
-    clouds: 60,
+    cloudSteps: 40,
+    cloudLightSteps: 4,
+    cloudPixels: 230_000,
     fog: true,
     shadows: false,
     fxaa: true,
@@ -60,7 +68,9 @@ export const QUALITY: Record<QualityLevel, QualityPreset> = {
     globeSse: 1.33,
     maxModels: 40,
     modelDistanceM: 60_000,
-    clouds: 160,
+    cloudSteps: 72,
+    cloudLightSteps: 6,
+    cloudPixels: 520_000,
     fog: true,
     shadows: true,
     fxaa: true,

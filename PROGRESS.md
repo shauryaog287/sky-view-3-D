@@ -21,8 +21,9 @@ Legend: ✅ done · 🔄 in progress · ⏳ not started · ⛔ blocked (see NEED
 
 ## Test status (last run)
 - `npm run typecheck` — clean (web, worker, scripts).
-- `npm test` — 32 files / 134 tests passing.
-- `npm run test:e2e` — 20 tests (10 flows × tablet + phone) passing against the mock-mode production build.
+- `npm test` — 43 files / 214 tests passing.
+- `npm run test:e2e` — 20 tests (10 flows × tablet + phone) passing against the mock-mode production build. Without a GPU
+  the freemium flow can need more than the default 90 s: add `--timeout=300000`.
 
 ## Not yet verified (needs keys, accounts or a real device)
 - ⛔ Google Photorealistic 3D Tiles rendering, session caps against real Google billing, tile preloading, curated
@@ -35,5 +36,6 @@ Legend: ✅ done · 🔄 in progress · ⏳ not started · ⛔ blocked (see NEED
 ## Known limitations / next steps
 - Community ADS-B coverage over India is sparse (D-008); a licensed feed is the real fix (§12).
 - The main JS chunk is ~4.2 MB (CesiumJS); fine for a cached PWA, but a lazy-loaded split would speed up first load.
-- Cloud layer is an approximation (cumulus billboards), not volumetric weather.
+- Clouds are volumetric, but their shapes are random: kind, height and cover follow the weather report of the nearest
+  airport, not the exact clouds in the sky. They are drawn within about 150 km of it (D-035).
 - No CSP header yet (D-027).

@@ -160,6 +160,7 @@ export class SceneController {
       this.aircraft.update(now);
       this.airport3d.update();
       const focus = this.focusPoint();
+      this.sky.mapView = !inScene;
       this.sky.update(now, focus);
       if (!this.cameras.update(now)) {
         // The followed aircraft disappeared from the feed (landed and stopped reporting, or out of coverage).
@@ -188,7 +189,7 @@ export class SceneController {
       effect(() => {
         void featureContext.value;
         const q = QUALITY[this.qualityLevel];
-        this.sky.configure({ maxClouds: q.clouds, fog: q.fog, effects: weatherOn.value && canUseFeature('weather_effects') });
+        this.sky.configure({ cloudSteps: q.cloudSteps, cloudLightSteps: q.cloudLightSteps, cloudPixels: q.cloudPixels, fog: q.fog, effects: weatherOn.value && canUseFeature('weather_effects') });
       }),
     );
 
@@ -256,7 +257,7 @@ export class SceneController {
       ts.maximumScreenSpaceError = q.tilesSse;
       ts.cacheBytes = q.tilesCacheMB * 1024 * 1024;
     }
-    this.sky.configure({ maxClouds: q.clouds, fog: q.fog, effects: weatherOn.value && canUseFeature('weather_effects') });
+    this.sky.configure({ cloudSteps: q.cloudSteps, cloudLightSteps: q.cloudLightSteps, cloudPixels: q.cloudPixels, fog: q.fog, effects: weatherOn.value && canUseFeature('weather_effects') });
   }
 
   private lastNight = 0;

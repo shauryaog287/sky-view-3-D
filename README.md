@@ -47,7 +47,7 @@ itself to what is left. Free keys raise the caps; see [NEEDS_FROM_ME.md](NEEDS_F
 | Cameras | `src/scene/cameras.ts`, `shared/airportPresets.ts` | chase, orbit, cockpit, tower, runway-end |
 | 3D flight deck | `scripts/blender/cockpit.py` → `public/models/cockpit/airliner.glb`, `src/scene/cockpitView.ts`, `src/scene/cockpitDisplays.ts` | procedural airliner cockpit modelled and light-baked in Blender (`npm run models:cockpit`), live PFD / ND / ECAM / MCDU / FCU drawn from the flight, sidesticks or yokes by type, day / night lighting; drag or arrows to look, wheel / pinch to zoom |
 | Base layers | `src/scene/baseLayers.ts`, `src/scene/photorealScope.ts` | Google 3D Tiles (default: only at airports, flat 2D satellite map around) → Cesium ion → satellite → offline globe, with session caps |
-| Weather & sky | `src/scene/sky.ts`, `worker/src/routes/weather.ts` | sun tint, visibility fog, layered clouds by height and kind from METAR / Open-Meteo, a cloud sea to the horizon and sunrise / sunset sky (`src/scene/cloudDeck.ts`), real star field (`src/scene/stars.ts`, `npm run data:stars`) |
+| Weather & sky | `src/scene/sky.ts`, `worker/src/routes/weather.ts` | sun tint, visibility fog, volumetric clouds by height, kind and cover from METAR / Open-Meteo, and sunrise / sunset sky (`src/scene/volumetricClouds.ts`), real star field (`src/scene/stars.ts`, `npm run data:stars`) |
 | Replay | `src/motion/hermite.ts`, `src/scene/replay.ts` | 60 min from D1 track points |
 | Alerts | `shared/alertRules.ts`, `worker/src/alerts/`, `worker/src/push/webpush.ts` | cron + Web Push (RFC 8291) |
 | Auth & billing | `worker/src/auth.ts`, `worker/src/billing/` | Supabase JWT, Razorpay (test mode only), Stripe stub |

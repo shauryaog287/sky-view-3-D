@@ -47,9 +47,10 @@ export function AlertSheet() {
         airport: ap.trim() || undefined,
         push: push?.endpoint && keys ? { endpoint: push.endpoint, keys } : undefined,
       });
+      // The message only shows for a few seconds: close the sheet first, so nobody misses it on a slow device.
+      close();
       toast(`Alert set: ${label} ${CONDITION_LABEL[condition]}${ap ? ` (${ap.toUpperCase()})` : ''}.${push ? '' : ' You will be notified while SkyView is open.'}`);
       await refreshAlerts();
-      close();
     } catch (e) {
       toast((e as Error).message || 'Could not create the alert', 'error');
     } finally {

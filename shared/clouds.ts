@@ -16,35 +16,6 @@ export interface CloudLayer {
 
 export const COVER_FRACTION: Record<string, number> = { FEW: 0.2, SCT: 0.45, BKN: 0.75, OVC: 1 };
 
-/** Shape of one kind of cloud: puff width (m), height as a share of width, how many per unit cover, spread radius (m). */
-export interface CloudShape {
-  width: [number, number];
-  aspect: [number, number];
-  /** Cesium cloud slice: lower is wispier, higher is puffier. */
-  slice: [number, number];
-  density: number;
-  radiusM: number;
-  /** Puffs stacked on top of each other (towering cumulus and cumulonimbus). */
-  stack: number;
-}
-
-export const CLOUD_SHAPES: Record<CloudKind, CloudShape> = {
-  // Fair-weather cumulus: separate heaps with flat bases, about half as tall as wide.
-  cumulus: { width: [500, 1600], aspect: [0.45, 0.7], slice: [0.36, 0.5], density: 1, radiusM: 16_000, stack: 1 },
-  // Cumulonimbus / towering cumulus: few, huge, several kilometres tall.
-  towering: { width: [3600, 6500], aspect: [0.8, 1.0], slice: [0.42, 0.52], density: 0.05, radiusM: 26_000, stack: 12 },
-  // Stratocumulus: broad, flattened heaps that join up into a deck.
-  stratocumulus: { width: [1400, 3200], aspect: [0.2, 0.3], slice: [0.4, 0.5], density: 1.3, radiusM: 16_000, stack: 1 },
-  // Stratus: a low, featureless grey sheet.
-  stratus: { width: [2500, 5000], aspect: [0.1, 0.15], slice: [0.45, 0.5], density: 1.1, radiusM: 16_000, stack: 1 },
-  // Altocumulus: many small rounded patches in rows, mid-level.
-  altocumulus: { width: [300, 900], aspect: [0.25, 0.35], slice: [0.34, 0.44], density: 1.4, radiusM: 20_000, stack: 1 },
-  // Altostratus: a thin grey-blue mid-level veil.
-  altostratus: { width: [3000, 6000], aspect: [0.06, 0.09], slice: [0.3, 0.38], density: 0.8, radiusM: 22_000, stack: 1 },
-  // Cirrus: high, very thin, wispy streaks of ice.
-  cirrus: { width: [3000, 9000], aspect: [0.035, 0.06], slice: [0.24, 0.31], density: 0.35, radiusM: 35_000, stack: 1 },
-};
-
 export function classifyCloud(cover: string, baseFt: number, type?: 'CB' | 'TCU'): CloudKind {
   if (type) return 'towering';
   if (baseFt >= 20_000) return 'cirrus';
@@ -91,56 +62,135 @@ export function cloudLayersFrom(w: WeatherInfo | null): CloudLayer[] {
 }
 
 /**
+ * How each kind is drawn as a 3D cloud volume. The renderer carves clouds out of tiling noise inside a slab between
+ * the layer's base and top, so these numbers set the look:
+ *  - thicknessM: base to top of the layer;
+ *  - featureM: width of one noise tile, roughly the spacing of the biggest cloud masses;
+ *  - vScale: how tall the noise is relative to its width (tall heaps vs flat sheets);
+ *  - detail: how strongly fine noise erodes the edges (cauliflower heaps, ragged cirrus);
+ *  - density: thickness of the cloud body (cirrus is a thin veil, cumulonimbus nearly black underneath);
+ *  - kindId: the shape of the vertical profile in the shader (flat base, rounded top, anvil...).
+ */
+export interface VolumeStyle {
+  kindId: number;
+  thicknessM: number;
+  featureM: number;
+  vScale: number;
+  detail: number;
+  density: number;
+}
+
+export const VOLUME_STYLES: Record<CloudKind, VolumeStyle> = {
+  // Fair-weather cumulus: separate heaps with flat bases, as tall as they are wide.
+  cumulus: { kindId: 0, thicknessM: 1600, featureM: 5500, vScale: 0.55, detail: 0.5, density: 1 },
+  // Stratocumulus: broad, flattened heaps that join up into a lumpy deck.
+  stratocumulus: { kindId: 1, thicknessM: 850, featureM: 7500, vScale: 0.3, detail: 0.3, density: 0.9 },
+  // Stratus: a low grey sheet with a soft, barely lumpy top.
+  stratus: { kindId: 2, thicknessM: 550, featureM: 10_000, vScale: 0.22, detail: 0.15, density: 0.8 },
+  // Altocumulus: many small rounded patches, mid-level.
+  altocumulus: { kindId: 3, thicknessM: 550, featureM: 2600, vScale: 0.35, detail: 0.42, density: 0.7 },
+  // Altostratus: a thin grey-blue mid-level veil.
+  altostratus: { kindId: 4, thicknessM: 900, featureM: 12_000, vScale: 0.22, detail: 0.12, density: 0.45 },
+  // Cirrus: high, thin, wispy streaks of ice.
+  cirrus: { kindId: 5, thicknessM: 1300, featureM: 22_000, vScale: 0.08, detail: 0.55, density: 0.12 },
+  // Cumulonimbus / towering cumulus: a few huge towers up to the tropopause, spreading into an anvil at the top.
+  towering: { kindId: 6, thicknessM: 9500, featureM: 11_000, vScale: 1.1, detail: 0.45, density: 1.15 },
+};
+
+/** Share of the sky that is cloud for a METAR cover, as the shader's coverage threshold. */
+export const VOLUME_COVERAGE: Record<string, number> = { FEW: 0.2, SCT: 0.42, BKN: 0.7, OVC: 0.97 };
+
+/** One layer for the renderer: heights above the ground at the weather point (m), coverage 0..1, and its style. */
+export interface VolumeLayer {
+  baseM: number;
+  topM: number;
+  coverage: number;
+  style: VolumeStyle;
+}
+
+/** The renderer draws at most this many layers. */
+export const MAX_VOLUME_LAYERS = 4;
+
+/**
+ * Turn reported layers into 3D cloud slabs. Towers are few however much of the sky the METAR says they cover (the
+ * report is about the anvils), and a slab is cut short where it would run into the next layer up.
+ */
+export function volumeLayersFrom(layers: CloudLayer[]): VolumeLayer[] {
+  const sorted = [...layers].sort((a, b) => a.baseFt - b.baseFt).slice(0, MAX_VOLUME_LAYERS);
+  return sorted.map((l, i) => {
+    const style = VOLUME_STYLES[l.kind];
+    const baseM = l.baseFt * 0.3048;
+    const next = sorted[i + 1];
+    const room = next && l.kind !== 'towering' ? next.baseFt * 0.3048 - baseM - 150 : Infinity;
+    const topM = baseM + Math.max(150, Math.min(style.thicknessM, room));
+    const coverage = l.kind === 'towering' ? 0.22 : (VOLUME_COVERAGE[l.cover] ?? 0.3);
+    return { baseM, topM, coverage, style };
+  });
+}
+
+/**
+ * Weather is a report for one place, so clouds are drawn around it and fade out with distance from it (and as the
+ * camera climbs away into space), instead of wrapping the whole planet in one airport's weather.
+ */
+export const LOCAL_CLOUDS = {
+  /** Full cover inside this distance from the weather point (m), none beyond the outer one. */
+  innerM: 70_000,
+  outerM: 150_000,
+  /** Camera height (m) where the clouds start to fade, and where they are gone. */
+  fadeFromM: 30_000,
+  fadeToM: 110_000,
+};
+
+const smooth = (e0: number, e1: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
+  return t * t * (3 - 2 * t);
+};
+
+/**
+ * Where in the endless random cloud field a place's sky starts, in units of the noise tile: another place, or the same
+ * place in another hour, gets other clouds. The same place and hour always give the same ones.
+ */
+export function cloudSeed(latDeg: number, lonDeg: number, timeMs: number): [number, number, number] {
+  let h = 2166136261;
+  for (const n of [Math.round(latDeg * 100), Math.round(lonDeg * 100), Math.floor(timeMs / 3_600_000)]) {
+    h = Math.imul(h ^ n, 16777619);
+    h = Math.imul(h ^ (h >>> 15), 2246822507);
+  }
+  const next = () => {
+    h = (h + 0x6d2b79f5) | 0;
+    let t = Math.imul(h ^ (h >>> 15), h | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  return [next() * 40, next() * 40, next()];
+}
+
+/**
+ * How far to let the ground show through the clouds on the free map (0: solid, 1: most see-through), from the cover of
+ * the layers. A few clouds hide little and stay solid; an overcast would hide the whole map.
+ */
+export function mapSeeThrough(coverages: number[]): number {
+  const covered = 1 - coverages.reduce((open, c) => open * (1 - Math.min(1, Math.max(0, c))), 1);
+  return smooth(0.45, 0.85, covered);
+}
+
+/** How much of the clouds to show for a camera height: 1 near the ground, 0 from orbit. */
+export function cloudFadeForHeight(cameraHeightM: number): number {
+  return 1 - smooth(LOCAL_CLOUDS.fadeFromM, LOCAL_CLOUDS.fadeToM, cameraHeightM);
+}
+
+/** How much of a layer's cover is left at a distance from the weather point. */
+export function cloudFadeForDistance(distanceM: number): number {
+  return 1 - smooth(LOCAL_CLOUDS.innerM, LOCAL_CLOUDS.outerM, distanceM);
+}
+
+/**
  * How far below the horizon the sun can be and still light something at a height: the horizon dips by about
  * √(2h/R). High cirrus stays lit (pink and gold) well after sunset on the ground.
  */
 export function horizonDipDeg(heightM: number): number {
   return (Math.sqrt((2 * Math.max(0, heightM)) / 6_371_000) * 180) / Math.PI;
 }
-
-/** Colour and brightness of sunlit cloud for a solar elevation (as seen from the cloud): white, gold, pink, dark. */
-export function cloudLight(elevDeg: number): { rgb: [number, number, number]; brightness: number } {
-  if (elevDeg >= 10) return { rgb: [1, 1, 1], brightness: 1 };
-  if (elevDeg >= 2) {
-    const k = (elevDeg - 2) / 8;
-    return { rgb: [1, 0.84 + 0.16 * k, 0.66 + 0.34 * k], brightness: 0.9 + 0.1 * k };
-  }
-  if (elevDeg >= -2) {
-    const k = (elevDeg + 2) / 4;
-    return { rgb: [1, 0.62 + 0.22 * k, 0.6 + 0.06 * k], brightness: 0.62 + 0.28 * k };
-  }
-  if (elevDeg >= -8) {
-    const k = (elevDeg + 8) / 6;
-    return { rgb: [0.55 + 0.45 * k, 0.55 + 0.07 * k, 0.72 - 0.12 * k], brightness: 0.18 + 0.44 * k };
-  }
-  return { rgb: [0.5, 0.55, 0.7], brightness: 0.14 };
-}
-
-/**
- * How each kind is drawn as a continuous deck (the cloud sea seen from above, the ceiling seen from below):
- * size of the lumps (m), how thick the layer is (m), how strongly the lumps catch the light, opacity, and whether
- * near puffs are drawn as separate 3D clouds instead (the deck then only fills in the distance).
- */
-export interface DeckStyle {
-  kindId: number;
-  featureM: number;
-  thicknessM: number;
-  bump: number;
-  opacity: number;
-  nearPuffs: boolean;
-}
-
-export const DECK_STYLES: Record<Exclude<CloudKind, 'towering'>, DeckStyle> = {
-  cumulus: { kindId: 0, featureM: 2200, thicknessM: 1200, bump: 1.6, opacity: 1, nearPuffs: true },
-  stratocumulus: { kindId: 1, featureM: 3600, thicknessM: 700, bump: 1.25, opacity: 1, nearPuffs: false },
-  stratus: { kindId: 2, featureM: 5500, thicknessM: 450, bump: 0.35, opacity: 1, nearPuffs: false },
-  altocumulus: { kindId: 3, featureM: 850, thicknessM: 350, bump: 0.9, opacity: 0.95, nearPuffs: false },
-  altostratus: { kindId: 4, featureM: 6000, thicknessM: 900, bump: 0.25, opacity: 0.85, nearPuffs: false },
-  cirrus: { kindId: 5, featureM: 5000, thicknessM: 400, bump: 0, opacity: 0.55, nearPuffs: false },
-};
-
-/** Share of the deck's area that is cloud for a METAR cover (the shader's threshold). */
-export const DECK_COVERAGE: Record<string, number> = { FEW: 0.14, SCT: 0.36, BKN: 0.68, OVC: 0.97 };
 
 export type Rgb = [number, number, number];
 
