@@ -108,6 +108,22 @@ export class SkyController {
     this.clouds.mapView = on;
   }
 
+  /** The whole 3D view is drawn at this share of its full width and height, which is being `adjusted` or settled. */
+  setSharpness(scale: number, adjusting: boolean) {
+    this.clouds.sharpness = scale;
+    this.clouds.hold = adjusting;
+  }
+
+  /** Changes when the clouds become cheaper or richer. */
+  get cloudLevel() {
+    return this.clouds.level;
+  }
+
+  /** Clouds are on screen, and could be drawn more cheaply without leaving them out. */
+  get cloudsCanSpare() {
+    return this.clouds.canSpare;
+  }
+
   /** cloudSteps 0 turns the clouds (and the twilight sky) off: the battery-saving quality. */
   configure(opts: { cloudSteps: number; cloudLightSteps: number; cloudPixels: number; fog: boolean; effects: boolean }) {
     this.cloudQuality = { steps: opts.cloudSteps, lightSteps: opts.cloudLightSteps, pixels: opts.cloudPixels };

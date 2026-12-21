@@ -22,10 +22,12 @@ import { GroundPrograms } from './groundPrograms';
 import { OpenTerrain } from './openTerrain';
 import { sceneNowMs } from './sceneTime';
 import { solarElevationDeg } from '../../shared/sun';
+import { SharpnessBudget } from '../../shared/sharpness';
+import { readPref, writePref } from '../lib/device';
 import { PhotorealScope } from './photorealScope';
 import { env } from '../config/env';
 import { api } from '../api';
-import { baseLayerStatus, toast } from '../state/store';
+import { baseLayerStatus, sharpness, toast } from '../state/store';
 import { aircraftStore, nowMs } from '../state/aircraftStore';
 import { cameraMode, followHex, selectedHex } from '../state/selection';
 import { canUseFeature, featureContext } from '../state/entitlements';
@@ -36,6 +38,11 @@ import { focusWeather } from '../state/weather';
 import { towerViewpoint, runwayViewpoint } from '../../shared/airportPresets';
 import type { FlightPhase } from '../../shared/types';
 import type { Airport } from '../../shared/airports';
+
+/** However slow the device, draw at least one pixel for every two of the page's own, across and down. */
+const MIN_PIXEL_RATIO = 0.5;
+/** Labels grow up to this much where there are few pixels to write them with. */
+const MAX_TEXT_SCALE = 1.4;
 
 /**
  * Owns the Cesium scene and every scene subsystem. One instance per page load.
@@ -142,6 +149,7 @@ export class SceneController {
     const groundPrograms = new GroundPrograms(this.viewer.scene);
     const pre = () => {
       groundPrograms.update();
+      this.adjustSharpness();
       const now = nowMs();
       dt = this.lastFrame ? Math.min(0.25, (now - this.lastFrame) / 1000) : 0.016;
       this.lastFrame = now;
@@ -241,9 +249,14 @@ export class SceneController {
     this.qualityLevel = level;
     const q = QUALITY[level];
     const v = this.viewer;
-    const dpr = window.devicePixelRatio || 1;
     v.useBrowserRecommendedResolution = false;
-    v.resolutionScale = (Math.min(dpr, q.maxPixelRatio) / dpr) * q.resolutionScale;
+    // Cesium asks for hard-edged pixels, which shows as blocks as soon as there are fewer than the screen has.
+    v.canvas.style.imageRendering = 'auto';
+    const saved = readPref<{ quality?: string; level?: number } | null>('sharpness', null);
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, q.maxPixelRatio) * q.resolutionScale;
+    this.sharp = new SharpnessBudget(q.targetFps, MIN_PIXEL_RATIO / pixelRatio, saved?.quality === level ? saved.level : 0);
+    this.savedSharpness = this.sharp.level;
+    this.applyResolution();
     v.scene.globe.maximumScreenSpaceError = this.groundDetail ? Math.max(1, q.globeSse * 0.5) : q.globeSse;
     v.scene.postProcessStages.fxaa.enabled = q.fxaa;
     v.targetFrameRate = q.targetFps;
@@ -264,6 +277,43 @@ export class SceneController {
       ts.cacheBytes = q.tilesCacheMB * 1024 * 1024;
     }
     this.sky.configure({ cloudSteps: q.cloudSteps, cloudLightSteps: q.cloudLightSteps, cloudPixels: q.cloudPixels, fog: q.fog, effects: weatherOn.value && canUseFeature('weather_effects') });
+  }
+
+  private sharp = new SharpnessBudget(60, 1);
+  private savedSharpness = 0;
+  private lastDrawn = 0;
+  private cloudLevel = 0;
+
+  private applyResolution() {
+    const q = QUALITY[this.qualityLevel];
+    const dpr = window.devicePixelRatio || 1;
+    const pixelRatio = Math.min(dpr, q.maxPixelRatio) * q.resolutionScale * this.sharp.scale;
+    this.viewer.resolutionScale = pixelRatio / dpr;
+    sharpness.value = this.sharp.scale;
+    const textScale = Math.min(MAX_TEXT_SCALE, Math.max(1, 1 / pixelRatio));
+    this.aircraft.textScale = textScale;
+    this.airportsLayer.setTextScale(textScale);
+  }
+
+  /** Every frame: draws fewer pixels while the device cannot keep up, more again when it can. */
+  private adjustSharpness() {
+    const t = performance.now();
+    // Browsers hardly draw a tab that is not on screen: no measure of the device.
+    const gap = this.lastDrawn && !document.hidden ? t - this.lastDrawn : 0;
+    this.lastDrawn = t;
+    if (this.sky.cloudLevel !== this.cloudLevel) {
+      this.cloudLevel = this.sky.cloudLevel;
+      this.sharp.restart();
+    }
+    const before = this.sharp.level;
+    this.sharp.frame(gap, this.sky.cloudsCanSpare);
+    if (this.sharp.level !== before) this.applyResolution();
+    this.sky.setSharpness(this.sharp.scale, this.sharp.adjusting);
+    // Start there next time, instead of being slow again first.
+    if (!this.sharp.adjusting && this.sharp.level !== this.savedSharpness) {
+      this.savedSharpness = this.sharp.level;
+      writePref('sharpness', { quality: this.qualityLevel, level: this.sharp.level });
+    }
   }
 
   private lastNight = 0;

@@ -5,6 +5,8 @@ import type { BaseLayerStatus } from '../scene/baseLayers';
 export const baseLayerStatus = signal<BaseLayerStatus>({ kind: 'offline' });
 export const sceneReady = signal(false);
 export const webglError = signal<string | null>(null);
+/** Share of its full width and height that the 3D view is drawn at, to keep it smooth on this device. */
+export const sharpness = signal(1);
 
 export interface Toast {
   id: number;

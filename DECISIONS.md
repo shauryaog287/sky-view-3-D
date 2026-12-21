@@ -452,3 +452,22 @@ Short architecture decision records. Newest decisions are appended at the bottom
   cockpit at about 32. Following and leaving a plane four times over, memory levels off.
 - **Careful when updating Cesium:** `backgroundPrograms.ts`, `groundPrograms.ts`, `skyLight.ts`, `lighterSky()` in
   `viewer.ts` and `withoutCesiumChecks` in `vite.config.ts` rely on Cesium internals (checked against 1.146).
+
+## D-037 · Sharpness that adjusts itself on slow devices
+- **What it does** (`shared/sharpness.ts`): watches the time between frames and, when it stays too long, draws the 3D view
+  with fewer pixels in small steps (85, 72, 60, 50, 40 % of the width and height, never under half a pixel per page
+  pixel). The page around it stays sharp. Cesium picks matching, coarser ground detail by itself. With room to spare it
+  steps back up, waiting four times longer after each step that turned out too much.
+- **Order of giving way:** two steps of sharpness that hardly show, then cheaper clouds (`shared/cloudBudget.ts`, now from
+  about 31 frames a second), then the rest of the sharpness. Only one of the two is adjusted at a time.
+- **When fewer pixels do not help**, something else is slow, and it goes back to sharp. Under about 8 frames a second it
+  goes straight to the lowest step and stays there.
+- The level is remembered per device and quality preset. Settings says at what sharpness the view is drawn.
+- **Labels** grow by up to 40 % where there are few pixels to write them with, and leave depth under their soft edges, so
+  clouds and haze no longer eat into the letters.
+- **Black view fixed:** until the clouds' program had compiled, their pass was left out (D-036) but its empty, solid black
+  picture was still blended over the scene: 6 to 7 seconds of black near an airport on the Intel chip. It is now cleared
+  to transparent.
+- **Measured** in Chromium without a window on the Intel UHD 630, demo flight. At 1920 x 950: following 28 to 37 frames a
+  second, cockpit 27 to 40. With double pixel density: following 13 to 35, cockpit 13 to 33. Without any graphics
+  acceleration it stays at 1 to 3: there the processor draws everything, and fewer pixels hardly help.

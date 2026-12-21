@@ -1,5 +1,6 @@
 import {
   BillboardCollection,
+  BlendOption,
   LabelCollection,
   Cartesian2,
   Cartesian3,
@@ -73,6 +74,8 @@ export class AircraftLayer {
   heightFn: HeightFn = (_a, p) => (p.altFt === null ? 0 : p.altFt * FT_TO_M);
   models?: ModelPool;
   labelsForNearby = true;
+  /** Size of the labels' text: larger where the 3D view is drawn with few pixels, to stay readable. */
+  textScale = 1;
   /** True in the seat views (cockpit, cabin window): no map labels on other traffic. */
   immersive = false;
   /** True in every camera that flies with an aircraft or stands on the ground: traffic drawn as specks. */
@@ -84,7 +87,9 @@ export class AircraftLayer {
     private readonly store: AircraftStore,
   ) {
     this.billboards = viewer.scene.primitives.add(new BillboardCollection({ scene: viewer.scene }));
-    this.labels = viewer.scene.primitives.add(new LabelCollection({ scene: viewer.scene }));
+    // Drawn in one go, this also leaves depth under the soft edges of the letters: without it clouds and haze, which are
+    // blended in afterwards by depth, eat into the text.
+    this.labels = viewer.scene.primitives.add(new LabelCollection({ scene: viewer.scene, blendOption: BlendOption.TRANSLUCENT }));
   }
 
   /** Aircraft as rendered this frame (shared with cameras so they see the exact same pose). */
@@ -204,6 +209,7 @@ export class AircraftLayer {
       });
     }
     v.label.show = true;
+    v.label.scale = this.textScale;
     v.label.position = f.position;
     v.label.fillColor = isSel ? COLOR_SELECTED : Color.WHITE;
     if (v.labelText !== text) {

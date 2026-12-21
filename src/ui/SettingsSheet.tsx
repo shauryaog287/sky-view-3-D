@@ -2,7 +2,7 @@ import { Sheet } from './Sheet';
 import { analyticsOptOut, photoreal, photorealScope, quality, settingsOpen, showLabels, terrain3d, weatherOn } from '../state/settings';
 import { QUALITY, type QualityLevel } from '../config/quality';
 import { useFeature, launchMode } from '../state/entitlements';
-import { baseLayerStatus } from '../state/store';
+import { baseLayerStatus, sharpness } from '../state/store';
 import { accountOpen } from '../state/account';
 import { legalPage } from '../state/legal';
 import { api } from '../api';
@@ -39,6 +39,11 @@ export function SettingsSheet() {
           ))}
         </div>
         <p class="hint">{QUALITY[quality.value].label}. Low saves battery on phones; High adds shadows, more 3D aircraft and finer tiles.</p>
+        <p class="hint" data-testid="sharpness">
+          {sharpness.value < 1
+            ? `Drawn at ${Math.round(sharpness.value * 100)}% sharpness right now to stay smooth on this device.`
+            : 'If this device cannot keep up, the 3D view is drawn less sharply to stay smooth.'}
+        </p>
       </fieldset>
 
       <Toggle

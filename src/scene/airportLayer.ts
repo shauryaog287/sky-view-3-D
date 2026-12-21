@@ -2,6 +2,7 @@ import {
   Cartesian2,
   Cartesian3,
   Color,
+  ConstantProperty,
   CornerType,
   DistanceDisplayCondition,
   Entity,
@@ -27,6 +28,8 @@ export class AirportLayer {
   private readonly drawn = new Map<string, Entity[]>();
   private layer: BaseLayerKind = 'offline';
   private airports?: AirportIndex;
+  /** Shared by all labels, so that one change resizes them all. */
+  private readonly textScale = new ConstantProperty(1);
 
   constructor(private readonly viewer: Viewer) {
     viewer.camera.moveEnd.addEventListener(this.refresh);
@@ -35,6 +38,11 @@ export class AirportLayer {
   setAirports(a: AirportIndex) {
     this.airports = a;
     this.refresh();
+  }
+
+  /** Size of the labels' text: larger where the 3D view is drawn with few pixels, to stay readable. */
+  setTextScale(scale: number) {
+    this.textScale.setValue(scale);
   }
 
   setLayer(kind: BaseLayerKind) {
@@ -103,6 +111,7 @@ export class AirportLayer {
           label: {
             text: end.ident,
             font: '600 12px system-ui, sans-serif',
+            scale: this.textScale,
             fillColor: Color.WHITE,
             outlineColor: Color.BLACK,
             outlineWidth: 3,
@@ -118,6 +127,7 @@ export class AirportLayer {
       label: {
         text: a.iata ?? a.ident,
         font: '700 13px system-ui, sans-serif',
+        scale: this.textScale,
         fillColor: LABEL,
         outlineColor: Color.fromCssColorString('#020814'),
         outlineWidth: 3,

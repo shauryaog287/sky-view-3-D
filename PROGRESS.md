@@ -21,7 +21,7 @@ Legend: ✅ done · 🔄 in progress · ⏳ not started · ⛔ blocked (see NEED
 
 ## Test status (last run)
 - `npm run typecheck` — clean (web, worker, scripts).
-- `npm test` — 46 files / 227 tests passing.
+- `npm test` — 47 files / 240 tests passing.
 - `npm run test:e2e` — 20 tests (10 flows × tablet + phone) passing against the mock-mode production build. Without a GPU
   the freemium flow can need more than the default 90 s: add `--timeout=300000`.
 
@@ -38,4 +38,5 @@ Legend: ✅ done · 🔄 in progress · ⏳ not started · ⛔ blocked (see NEED
 - The main JS chunk is ~4.2 MB (CesiumJS); fine for a cached PWA, but a lazy-loaded split would speed up first load.
 - Clouds are volumetric, but their shapes are random: kind, height and cover follow the weather report of the nearest
   airport, not the exact clouds in the sky. They are drawn within about 150 km of it (D-035).
+- Browsers without graphics acceleration (hardware acceleration off) only reach 1 to 3 frames a second (D-037).
 - No CSP header yet (D-027).

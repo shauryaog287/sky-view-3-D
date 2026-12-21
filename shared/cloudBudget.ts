@@ -11,8 +11,8 @@
 export const CLOUD_LEVELS = [1, 0.6, 0.35, 0] as const;
 const OFF = CLOUD_LEVELS.length - 1;
 
-/** Slower than ~28 frames a second: step down. Faster than ~45: there is room to step up. */
-const SLOW_MS = 36;
+/** Slower than ~31 frames a second: step down. Faster than ~45: there is room to step up. */
+const SLOW_MS = 32;
 const FAST_MS = 22;
 /** With no clouds at all, this much room is enough to try the cheapest ones again. */
 const FAST_ENOUGH_MS = 36;

@@ -2,6 +2,7 @@ import * as Cesium from 'cesium';
 import {
   Cartesian2,
   Cartesian3,
+  Color,
   Cartesian4,
   Matrix3,
   PostProcessStage,
@@ -110,6 +111,11 @@ export class VolumetricClouds {
   private see = 0;
   /** Share of the half-size target's width and height that is marched. */
   private res = 1;
+  /** Share of its full width and height that the whole 3D view is drawn at now. The clouds follow. */
+  sharpness = 1;
+  /** That is being adjusted at the moment: judge what the clouds cost afterwards. */
+  hold = false;
+  private onScreen = false;
 
   constructor(private readonly viewer: Viewer) {
     const uniforms: Record<string, () => unknown> = {
@@ -152,7 +158,15 @@ export class VolumetricClouds {
     // A copy of the scene goes first, so the blend can read it by name after the cloud pass has replaced the chain's
     // colour.
     const copy = new PostProcessStage({ name: 'sv_clouds_scene', fragmentShader: COPY });
-    const render = new PostProcessStage({ name: 'sv_clouds_render', fragmentShader: SHADER, uniforms, textureScale: 0.5 });
+    const render = new PostProcessStage({
+      name: 'sv_clouds_render',
+      fragmentShader: SHADER,
+      uniforms,
+      textureScale: 0.5,
+      // While its program is still compiling nothing is drawn here, and this is what gets blended over the scene: no
+      // clouds. (Cesium's own choice is solid black, which blacked out the whole view for seconds on slower devices.)
+      clearColor: new Color(0, 0, 0, 0),
+    });
     const blend = new PostProcessStage({
       name: 'sv_clouds_blend',
       fragmentShader: BLEND,
@@ -169,6 +183,16 @@ export class VolumetricClouds {
   /** Share of the full cloud work to do now (while fading out, that of the cheapest clouds). */
   private share() {
     return this.budget.share || CLOUD_LEVELS[CLOUD_LEVELS.length - 2];
+  }
+
+  /** Changes when the clouds become cheaper or richer. */
+  get level() {
+    return this.budget.level;
+  }
+
+  /** Clouds are on screen, and could be drawn more cheaply without leaving them out. */
+  get canSpare() {
+    return this.onScreen && this.budget.level < CLOUD_LEVELS.length - 2;
   }
 
   get postProcess() {
@@ -237,7 +261,8 @@ export class VolumetricClouds {
     const dt = Math.min(1, Math.max(0, gapMs / 1000));
     const heightFade = this.hasAnchor && this.layers.length ? cloudFadeForHeight(camAboveGround) : 0;
     const ready = !!this.noise && !backgroundPrograms(scene).waiting(this.render);
-    this.budget.frame(gapMs, this.allowed && ready && heightFade > 0.001);
+    this.onScreen = this.allowed && ready && heightFade > 0.001;
+    this.budget.frame(gapMs, this.onScreen && !this.hold);
     this.shown = ready && this.budget.share > 0 ? Math.min(1, this.shown + dt) : Math.max(0, this.shown - dt);
     this.fade = heightFade * this.shown;
     const see = this.mapView ? mapSeeThrough(this.layers.map((l) => l.coverage)) : 0;
@@ -254,7 +279,7 @@ export class VolumetricClouds {
     this.wind.y -= this.windNorth * dt;
     if (!this.stage.enabled) return;
 
-    const target = (scene.drawingBufferWidth * scene.drawingBufferHeight) / 4;
+    const target = (scene.drawingBufferWidth * scene.drawingBufferHeight) / 4 / this.sharpness ** 2;
     this.res = Math.min(1, Math.sqrt((this.quality.pixels * this.share()) / Math.max(1, target)));
     Cartesian3.clone(camera.positionWC, this.camPos);
     Cartesian3.clone(camera.directionWC, this.camDir);
