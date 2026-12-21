@@ -4,6 +4,8 @@ import { paintSchemeFor } from '../../shared/liveries';
 import { AircraftLights, type LitAircraft } from './aircraftLights';
 import { modelEntry, modelUrl, type ModelGlass } from '../../shared/aircraftModels';
 import type { FrameAircraft } from './aircraftLayer';
+import { backgroundPrograms, type BackgroundPrograms } from './backgroundPrograms';
+import { SkyLight } from './skyLight';
 import { aircraftModelMatrix } from './orientation';
 
 interface Slot {
@@ -154,9 +156,13 @@ export class ModelPool {
   /** 0 by day … 1 at night (set by the scene): navigation lights only show in the dark. */
   night = 0;
   private readonly lights: AircraftLights;
+  private readonly programs: BackgroundPrograms;
+  private readonly sky: SkyLight;
 
   constructor(private readonly scene: Scene) {
     this.lights = new AircraftLights(scene);
+    this.programs = backgroundPrograms(scene);
+    this.sky = new SkyLight(scene);
   }
 
   private lastPick = 0;
@@ -176,13 +182,20 @@ export class ModelPool {
       }
       this.picked = next;
     }
+    // In the order they were picked: the selected and followed ones first, then the nearest.
+    const byHex = new Map<string, FrameAircraft>();
+    for (const f of list) if (this.picked.has(f.a.hex)) byHex.set(f.a.hex, f);
     const want = new Map<string, FrameAircraft>();
-    for (const f of list) if (this.picked.has(f.a.hex)) want.set(f.a.hex, f);
+    for (const hex of this.picked) {
+      const f = byHex.get(hex);
+      if (f) want.set(hex, f);
+    }
     // Release models no longer wanted (or whose type changed, e.g. the type arrived with a later report).
     for (const [hex, slot] of this.active) {
       const f = want.get(hex);
       if (!f || f.a.modelId !== slot.id) this.park(hex, slot);
     }
+    this.sky.wanted = want.size > 0;
     const shown = new Set<string>();
     const lit: LitAircraft[] = [];
     for (const [hex, f] of want) {
@@ -200,9 +213,11 @@ export class ModelPool {
       aircraftModelMatrix(f.position, f.pose.heading, f.pose.pitch, f.pose.roll, slot.model.modelMatrix);
       if (slot.ready) this.setGear(slot, this.gearDown(f));
       this.lightCabin(slot, f);
+      const drawn = slot.model.show && !this.programs.waiting(slot.model);
       slot.model.show = slot.ready && !this.hidden.has(hex);
-      if (slot.ready) shown.add(hex);
-      if (slot.model.show) lit.push({ matrix: slot.model.modelMatrix, entry: modelEntry(slot.id), landing: this.gearDown(f) || (f.pose.altFt !== null && f.pose.altFt < 10_000), seed: parseInt(hex.slice(-3), 16) / 4096 || 0 });
+      // The symbol stays until the model is really on screen (its graphics programs may still be compiling).
+      if (slot.model.show ? drawn : slot.ready) shown.add(hex);
+      if (slot.model.show && drawn) lit.push({ matrix: slot.model.modelMatrix, entry: modelEntry(slot.id), landing: this.gearDown(f) || (f.pose.altFt !== null && f.pose.altFt < 10_000), seed: parseInt(hex.slice(-3), 16) / 4096 || 0 });
     }
     this.lights.update(lit, t / 1000, this.night, this.scene.camera.positionWC);
     return shown;
@@ -273,7 +288,8 @@ export class ModelPool {
   private acquire(id: string): Slot | undefined {
     const spare = this.spare.get(id);
     if (spare?.length) return spare.pop();
-    if ((this.pending.get(id) ?? 0) >= 2 || this.creating >= 6) return undefined;
+    // A few at a time: unpacking a model costs a good part of a frame.
+    if (!this.sky.ready || (this.pending.get(id) ?? 0) >= 2 || this.creating >= 3) return undefined;
     this.pending.set(id, (this.pending.get(id) ?? 0) + 1);
     this.creating++;
     const entry = modelEntry(id);
@@ -287,6 +303,7 @@ export class ModelPool {
       customShader: shader,
     })
       .then((model) => {
+        this.sky.light(model);
         this.scene.primitives.add(model);
         const slot: Slot = { model, id, ready: false, shader };
         model.readyEvent.addEventListener(() => (slot.ready = true));

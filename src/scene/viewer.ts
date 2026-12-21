@@ -3,14 +3,38 @@ import {
   Ion,
   Cartesian3,
   Color,
+  EllipsoidGeometry,
   Math as CesiumMath,
   JulianDate,
   ClockStep,
   ShadowMode,
+  VertexFormat,
+  type SkyAtmosphere,
 } from 'cesium';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 import { env } from '../config/env';
 import { sceneNowMs, sceneTimeOffsetMs } from './sceneTime';
+
+/**
+ * Cesium works out the colour of the sky at 66,000 points around the globe. A quarter of them give the same picture.
+ * The number is fixed in its code, so swap the shape when it is made, in the first frame.
+ */
+function lighterSky(sky: SkyAtmosphere) {
+  const s = sky as unknown as { update?(...args: unknown[]): unknown };
+  const update = s.update!;
+  s.update = (...args) => {
+    const create = EllipsoidGeometry.createGeometry;
+    EllipsoidGeometry.createGeometry = () =>
+      create(new EllipsoidGeometry({ radii: new Cartesian3(1, 1, 1), slicePartitions: 128, stackPartitions: 128, vertexFormat: VertexFormat.POSITION_ONLY }));
+    try {
+      const command = update.apply(sky, args);
+      if (command) delete s.update;
+      return command;
+    } finally {
+      EllipsoidGeometry.createGeometry = create;
+    }
+  };
+}
 
 export interface CreateViewerOptions {
   container: HTMLElement;
@@ -49,6 +73,9 @@ export function createViewer({ container }: CreateViewerOptions): Viewer {
     shadows: false,
     terrainShadows: ShadowMode.DISABLED,
     msaaSamples: 1,
+    // Blending see-through things in any order takes several passes over the whole screen, a fifth of the frame on
+    // integrated graphics. Sorting the few there are (lights, haloes, zones) looks the same.
+    orderIndependentTranslucency: false,
     contextOptions: {
       webgl: {
         alpha: false,
@@ -77,7 +104,10 @@ export function createViewer({ container }: CreateViewerOptions): Viewer {
   scene.globe.depthTestAgainstTerrain = true;
   scene.backgroundColor = Color.BLACK;
   scene.highDynamicRange = false;
-  if (scene.skyAtmosphere) scene.skyAtmosphere.show = true;
+  if (scene.skyAtmosphere) {
+    scene.skyAtmosphere.show = true;
+    lighterSky(scene.skyAtmosphere);
+  }
   scene.fog.enabled = true;
   scene.screenSpaceCameraController.minimumZoomDistance = 15;
   scene.screenSpaceCameraController.maximumZoomDistance = 40_000_000;

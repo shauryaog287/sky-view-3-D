@@ -428,3 +428,27 @@ Short architecture decision records. Newest decisions are appended at the bottom
   graphics (Intel UHD 630, 1280 × 720) most views take 20 to 36 ms a frame; storms and flying just above a field of
   cumulus 40 to 50 ms before the budget steps in.
 - **Limits:** needs WebGL 2 (no clouds without it). Rain, lightning and light shafts are not drawn in the clouds.
+
+## D-036 · No more freezes, and cheaper frames
+- **What was wrong:** Cesium compiles a small graphics program the first time it draws each kind of thing, and the page
+  stands still until it is done. Following a plane needed dozens in a row. On top of that, terrain, cloud noise and
+  whole airports were worked out on the page itself, in one go.
+- **Programs compile in the background** (`src/scene/backgroundPrograms.ts`): planes, buildings, lights and clouds
+  appear once theirs is ready instead of holding up the page; symbols already on screen keep their old program until
+  then. `groundPrograms.ts` compiles the ground programs likely to be needed next. Programs are kept once compiled.
+  Browsers without `KHR_parallel_shader_compile` work as before.
+- **Heavy sums moved off the page** (`scene.worker.ts`): terrain heights and the cloud noise. Airport buildings and
+  lights are added a piece per frame.
+- **One sky light for all planes** (`skyLight.ts`) instead of one per plane.
+- **Cheaper frames:** a quarter of the terrain points with the same tiles and photo sharpness, a sky shell with fewer
+  points, no order-independent transparency, no Cesium self-checks in the built site, and coarser far ground where haze
+  hides it anyway. The cloud budget now steps in below about 28 frames a second (was 22).
+- **New versions take over at once:** the page asks for one at every start (`src/lib/updates.ts`; the browser's own
+  check is put off while a page keeps loading things), and the service worker no longer waits for every tab to close.
+- **Measured** in Brave without a window, GTX 1050, 1920 x 950, demo flight, the same hazy weather before and after.
+  Longest freeze: zooming in 1.5 s to 0.2 s, starting to follow 1.8 s to 0.6 s, entering the cockpit 0.3 s to 0.2 s (1.7 s
+  in another run before). In the first six seconds of following, the page stood still 95 % of the time before and 18 %
+  now. Everything else runs at 60 frames a second. On the integrated Intel UHD 630 the map runs at 60 and following or
+  cockpit at about 32. Following and leaving a plane four times over, memory levels off.
+- **Careful when updating Cesium:** `backgroundPrograms.ts`, `groundPrograms.ts`, `skyLight.ts`, `lighterSky()` in
+  `viewer.ts` and `withoutCesiumChecks` in `vite.config.ts` rely on Cesium internals (checked against 1.146).

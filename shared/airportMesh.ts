@@ -25,6 +25,42 @@ export interface AirportMesh {
   tops: { x: number; y: number; z: number }[];
 }
 
+/**
+ * Cut a mesh into pieces of at most `maxPoints` points, to hand to the graphics card over several frames. The points of
+ * a building follow each other, so each piece is a run of points and the triangles on them.
+ */
+export function splitMesh(mesh: AirportMesh, maxPoints: number): AirportMesh[] {
+  const { index } = mesh;
+  const out: AirportMesh[] = [];
+  let from = 0;
+  let lo = Infinity;
+  let hi = -1;
+  const cut = (to: number) => {
+    if (to === from) return;
+    out.push({
+      position: mesh.position.slice(lo * 3, (hi + 1) * 3),
+      normal: mesh.normal.slice(lo * 3, (hi + 1) * 3),
+      uv: mesh.uv.slice(lo * 2, (hi + 1) * 2),
+      color: mesh.color.slice(lo * 3, (hi + 1) * 3),
+      mat: mesh.mat.slice(lo * 3, (hi + 1) * 3),
+      index: index.slice(from, to).map((i) => i - lo),
+      tops: [],
+    });
+    from = to;
+    lo = Infinity;
+    hi = -1;
+  };
+  for (let t = 0; t < index.length; t += 3) {
+    const a = Math.min(index[t], index[t + 1], index[t + 2]);
+    const b = Math.max(index[t], index[t + 1], index[t + 2]);
+    if (Math.max(hi, b) - Math.min(lo, a) >= maxPoints) cut(t);
+    lo = Math.min(lo, a);
+    hi = Math.max(hi, b);
+  }
+  cut(index.length);
+  return out;
+}
+
 type RGB = [number, number, number];
 const WALLS: RGB[] = [[226, 221, 208], [208, 210, 212], [232, 232, 228], [203, 193, 178], [190, 198, 205], [214, 205, 190]];
 const ROOFS: RGB[] = [[150, 152, 155], [170, 170, 168], [128, 132, 138], [186, 184, 178]];

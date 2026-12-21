@@ -13,6 +13,11 @@ import { ExpirationPlugin } from 'workbox-expiration';
  */
 declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<{ url: string; revision: string | null }> };
 
+// A new version takes over as soon as it has downloaded; the open page then reloads itself onto it (lib/updates.ts).
+// Without this a new version waits until every tab of the site is closed at once.
+void self.skipWaiting();
+self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
+
 precacheAndRoute(self.__WB_MANIFEST);
 cleanupOutdatedCaches();
 
@@ -60,8 +65,4 @@ self.addEventListener('notificationclick', (event) => {
       return self.clients.openWindow(url);
     })(),
   );
-});
-
-self.addEventListener('message', (event) => {
-  if (event.data === 'SKIP_WAITING') void self.skipWaiting();
 });

@@ -1,6 +1,6 @@
 import { BillboardCollection, BlendOption, Cartesian3, Color, Matrix4, NearFarScalar, type Billboard, type Scene } from 'cesium';
 import type { ModelEntry } from '../../shared/aircraftModels';
-import { glowSprite } from './airfieldLights';
+import { setGlow } from './airfieldLights';
 
 type V3 = [number, number, number];
 
@@ -40,7 +40,9 @@ export class AircraftLights {
 
   private bb(i: number): Billboard {
     while (this.bbs.length <= i) {
-      this.bbs.push(this.collection.add({ position: new Cartesian3(), image: glowSprite(), show: false, scaleByDistance: SCALE, translucencyByDistance: FADE, eyeOffset: EYE }));
+      const b = this.collection.add({ position: new Cartesian3(), show: false, scaleByDistance: SCALE, translucencyByDistance: FADE, eyeOffset: EYE });
+      setGlow(b);
+      this.bbs.push(b);
     }
     return this.bbs[i];
   }

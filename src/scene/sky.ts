@@ -8,12 +8,15 @@ import {
 } from 'cesium';
 import type { WeatherInfo } from '../../shared/types';
 import { hazeLight, skyTone, solarElevationDeg } from '../../shared/sun';
-import { hazeFor } from '../../shared/haze';
+import { MAP_MAX_HAZE, hazeFor } from '../../shared/haze';
 import { cloudLayersFrom, deckLight, horizonDipDeg, volumeLayersFrom } from '../../shared/clouds';
 import { VolumetricClouds, type CloudQuality } from './volumetricClouds';
 import type { BaseLayers } from './baseLayers';
 import { StarField } from './stars';
 import { limitingMagnitude } from '../../shared/stars';
+
+/** Cesium's own setting for how much less detail its fog calls for. */
+const CLEAR_AIR_FACTOR = 2;
 
 /**
  * Sky & weather rendering:
@@ -147,6 +150,7 @@ export class SkyController {
     this.density = haze.density;
     this.maxFog = haze.max;
     this.skyAmount = haze.sky;
+    this.sparHiddenGround(cam.height);
     const cloudsOn = this.effects && this.cloudQuality.steps > 0;
     if (focus && cloudsOn) this.updateClouds(focus);
     else if (!cloudsOn && this.cloudKey !== 'off') {
@@ -155,6 +159,25 @@ export class SkyController {
     }
     // The sunrise / sunset sky is not weather: everyone gets it, except on the battery-saving quality.
     this.clouds.update(now);
+  }
+
+  /**
+   * In haze most of the ground up to the horizon is drawn for nothing: at the reported visibility 95 % of it is hidden.
+   * Cesium loads less detail for ground in its own fog, by a factor. Set that so ground at that distance may be three
+   * pixels coarser, far ground much more, and near ground hardly.
+   */
+  private sparHiddenGround(cameraHeightM: number) {
+    const { fog } = this.viewer.scene;
+    let factor = CLEAR_AIR_FACTOR;
+    // Nothing to spare where haze lets the ground through, as on the map seen from above.
+    const opaque = CesiumMath.clamp((this.maxFog - MAP_MAX_HAZE) / 0.5, 0, 1);
+    if (this.fog.enabled && opaque > 0) {
+      const perM = fog.density * fog.heightScalar * Math.max(cameraHeightM / fog.maxHeight, CesiumMath.EPSILON4) ** -fog.heightFalloff;
+      // Cesium's fog at the distance where haze hides 95 %.
+      const atVisibility = 1 - Math.exp(-(((3 / this.density) * perM) ** 2));
+      factor = CesiumMath.clamp((3 * opaque) / Math.max(atVisibility, 1e-6), CLEAR_AIR_FACTOR, 400);
+    }
+    fog.screenSpaceErrorFactor = factor;
   }
 
   /**

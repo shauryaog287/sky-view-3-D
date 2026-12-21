@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { cloudNoiseVolume } from './cloudNoise';
 
 describe('cloud noise', () => {
-  it('tiles seamlessly, so no seams show where the texture repeats across the sky', async () => {
+  it('tiles seamlessly, so no seams show where the texture repeats across the sky', () => {
     const n = 16;
-    const v = await cloudNoiseVolume(n, 3, 0);
+    const v = cloudNoiseVolume(n, 3);
     const at = (x: number, y: number, z: number, c: number) => v[((z * n + y) * n + x) * 4 + c];
     // The step from the last texel back to the first must be no bigger than steps inside the cube.
     for (let c = 0; c < 4; c++) {
@@ -19,9 +19,9 @@ describe('cloud noise', () => {
     }
   });
 
-  it('uses the whole range in every channel', async () => {
+  it('uses the whole range in every channel', () => {
     const n = 16;
-    const v = await cloudNoiseVolume(n, 3, 0);
+    const v = cloudNoiseVolume(n, 3);
     for (let c = 0; c < 4; c++) {
       let lo = 255;
       let hi = 0;
@@ -33,9 +33,9 @@ describe('cloud noise', () => {
     }
   });
 
-  it('never shows the same clouds twice', async () => {
+  it('never shows the same clouds twice', () => {
     const n = 32;
-    const v = await cloudNoiseVolume(n, 7, 0);
+    const v = cloudNoiseVolume(n, 7);
     // The cloud body at a point of the noise (in tiles), between the texels like the graphics card reads it.
     const at = (x: number, y: number, z: number) => {
       const p = [x, y, z].map((c) => (c - Math.floor(c)) * n);

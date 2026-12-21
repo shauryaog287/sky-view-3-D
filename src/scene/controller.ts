@@ -18,6 +18,7 @@ import { AlertMonitor } from './alertMonitor';
 import { installDataCredits, trackCreditBarHeight } from './credits';
 import { QUALITY, type QualityLevel } from '../config/quality';
 import { photoreal, photorealScope, quality, showLabels, terrain3d, weatherOn } from '../state/settings';
+import { GroundPrograms } from './groundPrograms';
 import { OpenTerrain } from './openTerrain';
 import { sceneNowMs } from './sceneTime';
 import { solarElevationDeg } from '../../shared/sun';
@@ -138,7 +139,9 @@ export class SceneController {
       return t?.ref ? Math.max(hM, this.ground.groundM(t.ref) + 2) : hM;
     };
 
+    const groundPrograms = new GroundPrograms(this.viewer.scene);
     const pre = () => {
+      groundPrograms.update();
       const now = nowMs();
       dt = this.lastFrame ? Math.min(0.25, (now - this.lastFrame) / 1000) : 0.016;
       this.lastFrame = now;
@@ -156,6 +159,9 @@ export class SceneController {
       if (now - this.lastSseCheck > 500) {
         this.lastSseCheck = now;
         this.updateGroundDetail();
+        // Zooming and dragging find the ground under the pointer from the terrain itself. Only the photorealistic 3D
+        // tiles need it read back from the finished picture, which stops the page until the graphics card has caught up.
+        this.viewer.scene.useDepthPicking = !!this.baseLayers.googleTileset?.show;
       }
       this.aircraft.update(now);
       this.airport3d.update();
@@ -272,12 +278,13 @@ export class SceneController {
   private updateGroundDetail() {
     const camera = this.viewer.camera;
     const c = camera.positionCartographic;
-    const ground = this.viewer.scene.globe.getHeight(c) ?? 0;
+    // Cesium looks this up for the camera in every frame anyway.
+    const ground = (this.viewer.scene as unknown as { globeHeight?: number }).globeHeight ?? 0;
     const want = c.height - ground < 2500 && camera.pitch > CesiumMath.toRadians(-35);
     if (want === this.groundDetail) return;
     this.groundDetail = want;
     const base = QUALITY[this.qualityLevel].globeSse;
-    this.viewer.scene.globe.maximumScreenSpaceError = want ? Math.max(1, base * 0.5) : base;
+    this.viewer.scene.globe.maximumScreenSpaceError = want ? Math.max(1, base * 0.7) : base;
   }
 
   private readonly openTerrain = new OpenTerrain(() => this.phases.airportIndex);
@@ -458,6 +465,7 @@ export class SceneController {
     for (const d of this.disposers) d();
     this.airportsLayer.destroy();
     this.airport3d.destroy();
+    this.openTerrain.destroy();
     this.scope.destroy();
     this.aircraft.destroy();
     if (!this.viewer.isDestroyed()) this.viewer.destroy();

@@ -143,6 +143,8 @@ export class CockpitView {
       cull: false,
     })
       .then((m) => {
+        // The deck is unlit (its own shader paints it), so do not work out the light of the sky for it.
+        m.environmentMapManager.enabled = false;
         this.viewer.scene.primitives.add(m);
         this.model = m;
       })

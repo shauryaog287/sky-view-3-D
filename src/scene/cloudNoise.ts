@@ -6,7 +6,7 @@
  *  - G, B, A: inverted cellular (Worley) noise at three frequencies, used to erode the edges into cauliflower lumps
  *    and wisps (sampled at a higher rate).
  * Every channel is stretched to 0..1 evenly, so a threshold at 1 − c leaves a share c of the volume as cloud.
- * Generated on the device (about a quarter of a second for 64³), a slice at a time so the page stays responsive.
+ * Generated on the device, in a worker (about half a second for 64³).
  */
 
 /** Integer hash to [0, 1). */
@@ -119,10 +119,9 @@ class Perlin {
 const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
 
 /**
- * Build the cloud noise cube. `yieldEvery` slices, the generator waits for the next task (pass 0 in tests to run in
- * one go). Returns RGBA bytes, x fastest, then y, then z.
+ * Build the cloud noise cube. Returns RGBA bytes, x fastest, then y, then z.
  */
-export async function cloudNoiseVolume(size = 64, seed = 1, yieldEvery = 1): Promise<Uint8Array> {
+export function cloudNoiseVolume(size: number, seed: number): Uint8Array<ArrayBuffer> {
   const perlin = [4, 8, 16].map((p, i) => new Perlin(p, seed + i));
   const worley = [4, 8, 16, 32, 64].map((c, i) => new Worley(c, seed + 10 + i));
   // The three cellular octave sums share their levels: compute each level once per texel.
@@ -151,12 +150,10 @@ export async function cloudNoiseVolume(size = 64, seed = 1, yieldEvery = 1): Pro
         raw[i * 4 + 3] = fbm(2);
       }
     }
-    if (yieldEvery > 0 && iz % yieldEvery === yieldEvery - 1) await new Promise((r) => setTimeout(r, 0));
   }
   // Each channel bunches up in a narrow band (the body sits between about 0.67 and 0.87). Stretch it to the full
   // range so that the share of noise above a threshold is the cover the weather report asks for.
   for (let c = 0; c < 4; c++) {
-    if (yieldEvery > 0) await new Promise((r) => setTimeout(r, 0));
     const vals = new Float32Array(size ** 3);
     for (let i = 0; i < vals.length; i++) vals[i] = raw[i * 4 + c];
     vals.sort();

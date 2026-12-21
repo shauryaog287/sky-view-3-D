@@ -4,6 +4,7 @@ import { loadConfigAndEntitlements, handleDeepLink } from './state/bootstrap';
 import { initAuth } from './lib/auth';
 import { initAnalytics } from './lib/analytics';
 import { initInstall } from './lib/install';
+import { initUpdates } from './lib/updates';
 import './styles/app.css';
 
 declare const CESIUM_BASE_URL: string;
@@ -16,6 +17,4 @@ initInstall();
 void handleDeepLink();
 
 // Service worker: offline app shell + Web Push. Registered only in production builds.
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  void import('virtual:pwa-register').then(({ registerSW }) => registerSW({ immediate: true }));
-}
+if (import.meta.env.PROD && 'serviceWorker' in navigator) initUpdates();

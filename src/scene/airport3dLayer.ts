@@ -14,7 +14,7 @@ import {
   type Viewer,
 } from 'cesium';
 import { toLatLon, type Airport3D } from '../../shared/airport3d';
-import { buildAirportMesh } from '../../shared/airportMesh';
+import { buildAirportMesh, splitMesh } from '../../shared/airportMesh';
 import { airfieldLighting, apronMasts } from '../../shared/airportLights';
 import type { Airport, AirportIndex } from '../../shared/airports';
 import { solarElevationDeg } from '../../shared/sun';
@@ -32,6 +32,10 @@ const TAXIWAY = Color.fromCssColorString('#4b4f55');
 const LOAD_M = 32_000;
 const UNLOAD_M = 60_000;
 const MAX_CAMERA_HEIGHT_M = 22_000;
+/** Points of the buildings handed to the graphics card per frame. */
+const POINTS_PER_FRAME = 20_000;
+
+const nextFrame = () => new Promise((r) => requestAnimationFrame(r));
 
 interface Loaded {
   data: Airport3D | null;
@@ -60,6 +64,8 @@ export class Airport3DLayer {
   private creditShown = false;
   private timer?: ReturnType<typeof setInterval>;
   private lastNightCheck = 0;
+  /** Counts the rebuilds, for airports that are halfway through being built. */
+  private build = 0;
   /** Buildings cast shadows (set from the quality preset). */
   shadows = false;
   /** Airfield lighting on/off (quality preset / setting). */
@@ -88,6 +94,7 @@ export class Airport3DLayer {
 
   /** Drop everything built so far and rebuild (the ground level or a setting changed). */
   rebuild() {
+    this.build++;
     for (const icao of [...this.loaded.keys()]) this.unload(icao);
     this.refresh();
   }
@@ -165,7 +172,7 @@ export class Airport3DLayer {
     }
   }
 
-  private async load(airport: Airport) {
+  private async load(airport: Airport): Promise<void> {
     const icao = airport.ident;
     if (this.loaded.has(icao) || this.loading.has(icao)) return;
     this.loading.add(icao);
@@ -181,8 +188,19 @@ export class Airport3DLayer {
       if (data && layer !== 'google3d') {
         const mesh = buildAirportMesh({ ...data, masts: [...(data.masts ?? []), ...apronMasts(data)] });
         tops = mesh.tops;
-        const p = createAirportPrimitive(mesh, data.origin, base, this.shadows);
-        if (p) prims.push(this.viewer.scene.primitives.add(p) as Primitive);
+        const build = this.build;
+        for (const part of splitMesh(mesh, POINTS_PER_FRAME)) {
+          await nextFrame();
+          if (this.viewer.isDestroyed()) return;
+          if (this.build !== build) {
+            // Everything is being rebuilt, on other ground or for another map: start over.
+            for (const p of prims) this.viewer.scene.primitives.remove(p);
+            this.loading.delete(icao);
+            return await this.load(airport);
+          }
+          const p = createAirportPrimitive(part, data.origin, base, this.shadows);
+          if (p) prims.push(this.viewer.scene.primitives.add(p) as Primitive);
+        }
         if (layer === 'offline') prims.push(...this.pavement(data, base));
       }
       let lights: AirfieldLightSet | undefined;

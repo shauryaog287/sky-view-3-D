@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Airport3D } from './airport3d';
-import { MAT, buildAirportMesh, orientedBox } from './airportMesh';
+import { MAT, buildAirportMesh, orientedBox, splitMesh } from './airportMesh';
 import vidpJson from '../public/airports3d/VIDP.json';
 
 const base: Airport3D = { v: 2, icao: 'TEST', origin: [0, 0], generated: 'x', attribution: 'x', buildings: [], bridges: [], towers: [], aprons: [], taxiways: [] };
@@ -19,6 +19,20 @@ function check(mesh: ReturnType<typeof buildAirportMesh>) {
 }
 
 describe('airport mesh', () => {
+  it('splits into pieces that add up to the whole', () => {
+    const mesh = buildAirportMesh(vidpJson as unknown as Airport3D);
+    const parts = splitMesh(mesh, 5000);
+    expect(parts.length).toBeGreaterThan(1);
+    // The corners of every triangle, in order, with everything known about them.
+    const corners = (m: typeof mesh) =>
+      Array.from(m.index, (i) => [...m.position.slice(i * 3, i * 3 + 3), ...m.normal.slice(i * 3, i * 3 + 3), ...m.uv.slice(i * 2, i * 2 + 2), ...m.color.slice(i * 3, i * 3 + 3), ...m.mat.slice(i * 3, i * 3 + 3)].join());
+    for (const p of parts) {
+      check(p);
+      expect(p.position.length / 3).toBeLessThanOrEqual(5000);
+    }
+    expect(parts.flatMap(corners).join('|') === corners(mesh).join('|')).toBe(true);
+  });
+
   it('extrudes a block with outward walls and an upward roof, whatever the winding', () => {
     for (const ring of [rect(0, 0, 40, 20), rect(0, 0, 40, 20).reduce<number[]>((r, _v, i, a) => (i % 2 ? r : [a[i], a[i + 1], ...r]), [])]) {
       const mesh = buildAirportMesh({ ...base, buildings: [{ k: 'building', h: 12, ring }] });

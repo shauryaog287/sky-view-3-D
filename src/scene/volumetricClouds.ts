@@ -13,7 +13,8 @@ import {
 } from 'cesium';
 import { LOCAL_CLOUDS, MAX_VOLUME_LAYERS, cloudFadeForHeight, cloudSeed, mapSeeThrough, type DeckLight, type VolumeLayer } from '../../shared/clouds';
 import { CLOUD_LEVELS, CloudBudget } from '../../shared/cloudBudget';
-import { cloudNoiseVolume } from './cloudNoise';
+import { backgroundPrograms } from './backgroundPrograms';
+import { SceneWorker } from './sceneWorker';
 import { sceneNowMs } from './sceneTime';
 
 /** Cesium's 3D texture and sampler are exported at run time but missing from its type definitions. */
@@ -57,6 +58,8 @@ export interface CloudQuality {
  */
 export class VolumetricClouds {
   private readonly stage: PostProcessStageComposite;
+  /** The pass that marches the clouds. */
+  private readonly render: PostProcessStage;
   private noise?: { destroy(): void };
   private noiseData?: Uint8Array;
   private noiseStarted = false;
@@ -98,8 +101,8 @@ export class VolumetricClouds {
   private lastMs = 0;
   /** Cuts the march short, or the clouds altogether, on devices that cannot keep up. */
   private budget = new CloudBudget();
-  /** Eases the clouds in and out when the budget turns them off or on. */
-  private shown = 1;
+  /** Eases the clouds in once they can be drawn, and out and in again when the budget turns them off and on. */
+  private shown = 0;
   /** Random start in the cloud field, so every place and hour has its own sky. */
   private readonly seed = new Cartesian3();
   /** The free map is shown (not the view from or of a followed plane): never let an overcast hide the ground. */
@@ -158,6 +161,9 @@ export class VolumetricClouds {
     });
     this.stage = new PostProcessStageComposite({ name: 'sv_clouds', stages: [copy, render, blend] });
     this.stage.enabled = false;
+    // Its program takes a second or two to compile. Until then the pass is left out: the sky without clouds.
+    this.render = render;
+    backgroundPrograms(viewer.scene).mayWait(render);
   }
 
   /** Share of the full cloud work to do now (while fading out, that of the cheapest clouds). */
@@ -230,14 +236,17 @@ export class VolumetricClouds {
     this.lastMs = nowMs;
     const dt = Math.min(1, Math.max(0, gapMs / 1000));
     const heightFade = this.hasAnchor && this.layers.length ? cloudFadeForHeight(camAboveGround) : 0;
-    this.budget.frame(gapMs, this.allowed && !!this.noise && heightFade > 0.001);
-    this.shown = this.budget.share > 0 ? Math.min(1, this.shown + dt) : Math.max(0, this.shown - dt);
+    const ready = !!this.noise && !backgroundPrograms(scene).waiting(this.render);
+    this.budget.frame(gapMs, this.allowed && ready && heightFade > 0.001);
+    this.shown = ready && this.budget.share > 0 ? Math.min(1, this.shown + dt) : Math.max(0, this.shown - dt);
     this.fade = heightFade * this.shown;
     const see = this.mapView ? mapSeeThrough(this.layers.map((l) => l.coverage)) : 0;
     this.see += Math.min(dt, Math.max(-dt, see - this.see));
     // The twilight sky is painted for a camera near the ground, not over space.
     this.skyFade = 1 - smoothstep(40_000, 120_000, camH);
-    const want = this.allowed && (this.fade > 0.001 || this.skyAlpha * this.skyFade > 0.01);
+    // On from the moment there are clouds to draw, not only once they show: being on is what gets the program compiled.
+    const cloudy = heightFade > 0.001 && (this.budget.share > 0 || this.shown > 0);
+    const want = this.allowed && (cloudy || this.skyAlpha * this.skyFade > 0.01);
     if (want && !this.noiseStarted) this.startNoise();
     if (want && !this.noise && this.noiseData) this.createNoiseTexture();
     this.stage.enabled = want && !!this.noise;
@@ -289,9 +298,14 @@ export class VolumetricClouds {
 
   private startNoise() {
     this.noiseStarted = true;
-    void cloudNoiseVolume(NOISE_SIZE, 7).then((d) => {
-      this.noiseData = d;
-    });
+    const worker = new SceneWorker();
+    void worker
+      .run('cloudNoise', [NOISE_SIZE, 7])
+      .then((d) => {
+        this.noiseData = d;
+      })
+      .catch((e) => console.warn('[clouds] no noise, so no clouds', e))
+      .finally(() => worker.stop());
   }
 
   private createNoiseTexture() {

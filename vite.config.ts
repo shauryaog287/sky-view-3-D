@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import preact from '@preact/preset-vite';
 import { viteStaticCopy } from 'vite-plugin-static-copy';
 import { VitePWA } from 'vite-plugin-pwa';
@@ -7,12 +7,29 @@ const cesiumSource = 'node_modules/cesium/Build/Cesium';
 // Cesium needs its Workers, Assets, ThirdParty and Widgets folders served as static files.
 const cesiumBaseUrl = 'cesiumStatic';
 
+/**
+ * Cesium's sources check every argument of every call, thousands of times per frame. The checks sit between markers so
+ * that builds can leave them out, as Cesium's own release build does. The line count stays, for the source maps.
+ */
+const withoutCesiumChecks: Plugin = {
+  name: 'without-cesium-checks',
+  apply: 'build',
+  transform(code, id) {
+    if (!/@cesium[\\/](engine|widgets)[\\/]Source/.test(id) || !code.includes('//>>includeStart')) return null;
+    return {
+      code: code.replace(/\/\/>>includeStart\((['"])debug\1, pragmas\.debug\);?[\s\S]*?\/\/>>includeEnd\((['"])debug\2\);?/g, (s) => s.replace(/[^\n]+/g, '')),
+      map: null,
+    };
+  },
+};
+
 export default defineConfig(({ mode }) => ({
   define: {
     CESIUM_BASE_URL: JSON.stringify(`/${cesiumBaseUrl}`),
     __APP_VERSION__: JSON.stringify(process.env.npm_package_version ?? '0.1.0'),
   },
   plugins: [
+    withoutCesiumChecks,
     preact(),
     viteStaticCopy({
       targets: [
